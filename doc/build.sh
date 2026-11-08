@@ -95,6 +95,7 @@ for line in sys.stdin.readlines():
     sed "s,$WEBSITE/doc/,," |
     grep -Pv "$WEBSITE"'/?$' |
     grep -v $'\t''$' |
+    grep -vF $'\t''https://github.com/' |  # GitHub rejects requests from CI runners
     while read -r line; do
         while IFS=$'\t' read -r file url; do
             target_file="$(python -c '
