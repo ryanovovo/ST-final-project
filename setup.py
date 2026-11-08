@@ -23,41 +23,10 @@ if __name__ == '__main__':
         long_description_content_type='text/markdown',
         packages=find_packages(),
         include_package_data=True,
-        setup_requires=[
-            'setuptools_git',
-            'setuptools_scm',
-        ],
         use_scm_version={
             'write_to': os.path.join('backtesting', '_version.py'),
         },
-        install_requires=[
-            'numpy >= 1.17.0',
-            'pandas >= 0.25.0, != 0.25.0',
-            'bokeh >= 3.0.0, != 3.0.*, != 3.2.*',
-        ],
-        extras_require={
-            'doc': [
-                'pdoc3',
-                'jupytext >= 1.3',
-                'nbconvert',
-                'ipykernel',       # for nbconvert
-                'jupyter_client',  # for nbconvert
-            ],
-            'test': [
-                'matplotlib',
-                'scikit-learn',
-                'sambo',
-                'tqdm',
-                'ipywidgets',  # for tqdm
-            ],
-            'dev': [
-                'flake8',
-                'coverage',
-                'mypy',
-            ],
-        },
         test_suite="backtesting.test",
-        python_requires='>=3.9',
         author='Zach Lûster',
         classifiers=[
             'Intended Audience :: Financial and Insurance Industry',
