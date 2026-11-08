@@ -37,12 +37,47 @@ ignore-names = [
     'h',
 ]
 
-# No [project] table here: package metadata stays in setup.py, so `pip install .` is unaffected.
-[tool.uv.workspace]
-members = []
+[build-system]
+requires = ['setuptools >= 61', 'setuptools_scm', 'setuptools_git']
+build-backend = 'setuptools.build_meta'
+
+[project]
+name = 'backtesting'
+requires-python = '>=3.9'
+dependencies = [
+    'numpy >= 1.17.0',
+    'pandas >= 0.25.0, != 0.25.0',
+    'bokeh >= 3.0.0, != 3.0.*, != 3.2.*',
+]
+# Version must be dynamic, or uv.lock would go stale with every commit. The rest comes from setup.py.
+dynamic = ['version', 'description', 'readme', 'license', 'urls', 'authors', 'classifiers', 'keywords']
+
+[project.optional-dependencies]
+doc = [
+    'pdoc3',
+    'jupytext >= 1.3',
+    'nbconvert',
+    'ipykernel',       # for nbconvert
+    'jupyter_client',  # for nbconvert
+]
+test = [
+    'matplotlib',
+    'scikit-learn',
+    'sambo',
+    'tqdm',
+    'ipywidgets',  # for tqdm
+]
+dev = [
+    'flake8',
+    'coverage',
+    'mypy',
+]
+
+[tool.uv]
+environments = ["python_version >= '3.12'"]
 
 [tool.uv.sources]
-backtesting = { path = ".", editable = true }
+backtesting = { workspace = true }
 
 [dependency-groups]
 dev = [
