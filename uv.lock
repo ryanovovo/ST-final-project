@@ -3,10 +3,10 @@ revision = 5
 requires-python = ">=3.9"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
@@ -142,6 +142,10 @@ dev = [
     { name = "backtesting", extra = ["dev", "doc", "test"] },
     { name = "pandas" },
 ]
+lint = [
+    { name = "flake8" },
+    { name = "mypy" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -168,6 +172,10 @@ provides-extras = ["doc", "test", "dev"]
 dev = [
     { name = "backtesting", extras = ["doc", "test", "dev"], editable = "." },
     { name = "pandas", specifier = "<3.1" },
+]
+lint = [
+    { name = "flake8" },
+    { name = "mypy" },
 ]
 
 [[package]]
