@@ -41,7 +41,8 @@ Refs #10。列出 `backtesting.py`、`_util.py`、`lib.py` 未覆蓋的分支，
 | `backtesting.py:804-806` | `804→805`、`805→804`、`805→806` | `exclusive_orders=True` 且有待處理訂單：取消非 contingent 單，保留 contingent 單 | 多訂單處理 |
 | `backtesting.py:972-979` | `972→973` | 比例下單換算後不足一單位：取消訂單並發出 `UserWarning` | 保證金不足 |
 | `backtesting.py:720` | `720→exit` | `trade.sl = None`／`trade.tp = None`：取消既有的 contingent 單，不建新單 | 停損停利 |
-| `lib.py:433-438` | `433→432`、`435→436`、`436→437`、`436→440`、`437→436`、`437→438` | `SignalStrategy` 的空單出場訊號（`exit_portion < 0`） | 空方 |
+| `lib.py:433` | `433→432` | `SignalStrategy` 的多單出場訊號（`exit_portion > 0`）遇到空單時略過，不平倉 | 出場方向篩選 |
+| `lib.py:435-438` | `435→436`、`436→437`、`436→440`、`437→436`、`437→438` | `SignalStrategy` 的空單出場訊號（`exit_portion < 0`）：平空單、略過多單，並涵蓋持倉迴圈 | 空方、出場方向篩選 |
 | `lib.py:443-444` | `443→444` | `SignalStrategy` 的放空進場訊號 | 空方 |
 | `lib.py:501-505` | `501→505` | `TrailingStrategy` 對空單移動停損（與 #15 同一段程式） | 空方、停損 |
 
