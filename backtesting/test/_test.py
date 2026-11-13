@@ -39,6 +39,9 @@ SHORT_DATA = GOOG.iloc[:20]  # Short data for fast tests with no indicator lag
 # Avoid the 'Some trades remain open' warning in many tests
 Backtest = partial(_Backtest, finalize_trades=True)
 
+# CPU-time thresholds can fail on a busy machine, so required CI checks skip them
+timing_test = unittest.skipIf(os.environ.get('SKIP_TIMING_TESTS'), 'SKIP_TIMING_TESTS is set')
+
 
 @contextmanager
 def _tempfile():
@@ -90,6 +93,7 @@ class TestBacktest(TestCase):
         bt = Backtest(GOOG, SmaCross)
         self.assertRaises(AttributeError, bt.run, foo=3)
 
+    @timing_test
     def test_run_speed(self):
         bt = Backtest(GOOG, SmaCross)
         start = time.process_time()
@@ -666,13 +670,15 @@ class TestOptimize(TestCase):
         stats = bt.optimize(fast=[3], slow=[3])
         self.assertTrue(stats.isnull().any())
 
+    @timing_test
     def test_optimize_speed(self):
         bt = Backtest(GOOG.iloc[:100], SmaCross)
         start = time.process_time()
         bt.optimize(fast=range(2, 20, 2), slow=range(10, 40, 2))
         end = time.process_time()
         print(end - start)
-        handicap = 5 if 'win' in sys.platform else .1
+        # With 'spawn', backtesting.Pool uses threads, whose CPU time counts towards this process
+        handicap = 5 if mp.get_start_method() == 'spawn' else .1
         self.assertLess(end - start, .3 + handicap)
 
 

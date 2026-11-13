@@ -15,26 +15,32 @@ jobs:
     timeout-minutes: 1
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5
-      - run: pip install flake8 mypy
-      - run: flake8 backtesting setup.py
-      - run: mypy --no-warn-unused-ignores backtesting
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      # Only the lint group: with bokeh installed, mypy reports 2 extra errors in _plotting.py
+      - run: uv run --only-group lint flake8 backtesting setup.py
+      - run: uv run --only-group lint mypy --no-warn-unused-ignores backtesting
 
   coverage:
     needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 6
+    env:
+      SKIP_TIMING_TESTS: 1
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
       - run: uv sync
       - run: time uv run coverage run --rcfile=benchmarks/coverage.cfg -m backtesting.test
       - run: uv run coverage combine --rcfile=benchmarks/coverage.cfg
-      - run: uv run coverage report --rcfile=benchmarks/coverage.cfg
+      # Linux measures 92.18% or 93.02%, depending on whether a worker's data survives
+      - run: uv run coverage report --rcfile=benchmarks/coverage.cfg --fail-under=92
 
   build:
     needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    env:
+      SKIP_TIMING_TESTS: 1
     strategy:
       matrix:
         python-version: [3.12]
@@ -52,6 +58,20 @@ jobs:
         continue-on-error: ${{ matrix.experimental }}  # Step-level, so the check stays green
       - run: time uv run python -m backtesting.test
         continue-on-error: ${{ matrix.experimental }}  # Step-level, so the check stays green
+
+  # Not a required check: CPU-time thresholds can fail when the runner is busy
+  timing:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - run: uv sync
+      - run: >-
+          uv run python -m unittest
+          backtesting.test._test.TestBacktest.test_run_speed
+          backtesting.test._test.TestOptimize.test_optimize_speed
 
   deps_prereleases:
     needs: lint

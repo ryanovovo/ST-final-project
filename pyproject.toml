@@ -84,3 +84,8 @@ dev = [
     "backtesting[doc,test,dev]",
     "pandas<3.1",  # pandas >= 3.1 emits Pandas4Warning, which CI turns into test errors
 ]
+# Versions are pinned by uv.lock. To update: uv lock --upgrade-package flake8 --upgrade-package mypy
+lint = [
+    "flake8",
+    "mypy",
+]
