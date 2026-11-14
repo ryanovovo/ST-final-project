@@ -496,16 +496,21 @@ class TestBacktest(TestCase):
         stats = bt.run()
         trades = stats._trades.sort_values('ExitBar')
 
+        # Each close(.5) closes round(remaining * .5) units, at least one: 10 -> 5, 2, 2, 1
+        remaining, expected = 10, []
+        while remaining:
+            expected.append(max(1, round(remaining * .5)))
+            remaining -= expected[-1]
+        self.assertListEqual(expected, [5, 2, 2, 1])
+
         self.assertEqual(stats['# Trades'], 47)
         for entry_bar, group in trades.groupby('EntryBar'):
             sizes = group.Size.tolist()
             self.assertEqual(sum(sizes), 10, 'every unit is closed exactly once')
-            # Each close(.5) closes round(remaining * .5) units, at least one
-            remaining, expected = 10, []
-            for _ in sizes[:-1]:
-                expected.append(max(1, round(remaining * .5)))
-                remaining -= expected[-1]
-            self.assertListEqual(sizes[:-1], expected)
+            if group.ExitBar.iloc[-1] < len(GOOG) - 1:
+                self.assertListEqual(sizes, expected)
+            else:  # finalize_trades closes whatever remains at the end
+                self.assertListEqual(sizes[:-1], expected[:len(sizes) - 1])
             # Every partial close keeps the original entry price, including the spread
             np.testing.assert_allclose(group.EntryPrice, GOOG.Open.iloc[entry_bar] * 1.002)
 
