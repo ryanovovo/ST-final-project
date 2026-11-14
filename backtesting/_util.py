@@ -72,6 +72,32 @@ def _batch(seq):
         yield seq[i:i + n]
 
 
+def _index_to_datetime(index: pd.Index) -> pd.Index:
+    """
+    Convert a non-datetime data `index` to `pd.DatetimeIndex` where unambiguous.
+
+    Numeric indexes whose values are mostly Unix timestamps (since 1975) are
+    converted, with the unit (s, ms, us or ns) inferred from their magnitude.
+    Other numeric indexes are returned unchanged and treated as simple periods.
+    Any other index is parsed as datetime strings, or `ValueError` is raised.
+    """
+    if pd.api.types.is_numeric_dtype(index) and not pd.api.types.is_bool_dtype(index):
+        values = np.asarray(index, dtype=float)
+        if not (values > pd.Timestamp('1975').timestamp()).mean() > .8:
+            return index
+        magnitude = np.nanmedian(np.abs(values))
+        unit = next((unit for unit, upper in (('s', 1e11), ('ms', 1e14), ('us', 1e17))
+                     if magnitude < upper), 'ns')
+        return pd.to_datetime(index, unit=unit)
+    try:
+        return pd.to_datetime(index)
+    except (ValueError, TypeError) as e:
+        raise ValueError(
+            '`data` index must be a `pd.DatetimeIndex`, datetime strings, Unix timestamps, '
+            f'or a numeric index of simple periods; could not parse {index[:3].tolist()!r}...'
+        ) from e
+
+
 def _data_period(index) -> Union[pd.Timedelta, Number]:
     """Return data index period as pd.Timedelta"""
     values = pd.Series(index[-100:])

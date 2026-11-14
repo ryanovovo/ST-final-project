@@ -4,6 +4,7 @@ import os
 import sys
 import time
 import unittest
+import warnings
 from concurrent.futures.process import ProcessPoolExecutor
 from contextlib import contextmanager
 from functools import partial
@@ -134,6 +135,42 @@ class TestBacktest(TestCase):
             Backtest(GOOG.index, SmaCross).run()
         with self.assertRaises(ValueError):
             Backtest(GOOG.iloc[:0], SmaCross).run()
+
+    def test_data_non_datetime_index(self):
+        # #21: pandas 3 removed Index.is_numeric() and to_datetime(infer_datetime_format=)
+        class Noop(Strategy):
+            def init(self):
+                pass
+
+            def next(self):
+                pass
+
+        data = SHORT_DATA
+        epoch_s = (data.index - pd.Timestamp('1970-01-01')) // pd.Timedelta('1s')
+        for name, index in {'datetime strings': data.index.astype(str),
+                            'epoch seconds': epoch_s,
+                            'epoch seconds, float': epoch_s.astype(float),
+                            'epoch milliseconds': epoch_s * 1000}.items():
+            with self.subTest(name):
+                bt = Backtest(data.set_axis(index), Noop)
+                self.assertIsInstance(bt._data.index, pd.DatetimeIndex)
+                self.assertTrue((bt._data.index == data.index).all())
+                stats = bt.run()
+                self.assertEqual(stats['Duration'], data.index[-1] - data.index[0])
+
+        # Small numbers are simple periods, not timestamps
+        for index in (pd.Index(np.arange(5, 5 + len(data))), pd.Index(np.arange(len(data), dtype=float))):
+            with self.subTest(dtype=index.dtype), \
+                    self.assertWarnsRegex(UserWarning, 'not datetime'):
+                bt = Backtest(data.set_axis(index), Noop)
+                self.assertTrue(bt._data.index.equals(index))
+                stats = bt.run()
+                self.assertEqual(stats['Start'], index[0])
+                self.assertEqual(stats['Duration'], index[-1] - index[0])
+
+        with self.assertRaisesRegex(ValueError, 'could not parse'), warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)  # pandas' "Could not infer format"
+            Backtest(data.set_axis([f'bar {i}' for i in range(len(data))]), Noop)
 
     def test_assertions(self):
         class Assertive(Strategy):
