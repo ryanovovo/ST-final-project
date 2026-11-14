@@ -1043,6 +1043,65 @@ class TestLib(TestCase):
         stats = Backtest(GOOG, S).run()
         self.assertEqual(stats['# Trades'], 57)
 
+    def test_SignalStrategy_exit_signals_close_only_matching_direction(self):
+        # Coverage gaps lib.py 433->432, 435-438, 443->444 (#30)
+        n = len(SHORT_DATA)
+        entry, exit_ = np.zeros(n), np.zeros(n)
+        entry[1] = 1     # Long 1 unit, filled on bar 2
+        entry[2] = -1    # Short 1 unit, filled on bar 3 (hedging keeps both trades)
+        exit_[4] = 1     # Close long trades only; the short trade must stay open
+        entry[5] = 2     # Long 2 units, filled on bar 6
+        exit_[7] = -1    # Close short trades only; the 2-unit long must stay open
+
+        class S(SignalStrategy):
+            def init(self):
+                super().init()
+                self.set_signal(entry, exit_)
+
+        stats = Backtest(SHORT_DATA, S, hedging=True).run()
+        trades = stats._trades.sort_values('EntryBar')
+        self.assertEqual(trades.Size.tolist(), [1, -1, 2])
+        self.assertEqual(trades.EntryBar.tolist(), [2, 3, 6])
+        self.assertEqual(trades.ExitBar.tolist(), [5, 8, n - 1])  # The last one by finalize_trades
+
+    def test_TrailingStrategy_trails_short_stop_loss_down(self):
+        # Coverage gap lib.py 501->505 (#30). Short-side SL stays above the price, so #36's
+        # negative SL cannot occur here.
+        data = GOOG.iloc[800:860]
+        periods, n_atr = 5, 3
+
+        class S(TrailingStrategy):
+            def init(self):
+                super().init()
+                self.set_atr_periods(periods)
+                self.set_trailing_sl(n_atr)
+                self.sls = []
+
+            def next(self):
+                super().next()
+                if len(self.data) == 10 and not self.position:
+                    self.sell(size=1)
+                for trade in self.trades:
+                    self.sls.append((len(self.data) - 1, trade.sl))
+
+        stats = Backtest(data, S).run()
+        bars, sls = map(list, zip(*stats._strategy.sls))
+
+        # Same ATR as TrailingStrategy.set_atr_periods()
+        close_prev = data.Close.shift(1)
+        tr = np.max([data.High - data.Low, (close_prev - data.High).abs(),
+                     (close_prev - data.Low).abs()], axis=0)
+        atr = pd.Series(tr).rolling(periods).mean().bfill().values
+        expected = np.minimum.accumulate(data.Close.values[bars] + atr[bars] * n_atr)
+        np.testing.assert_allclose(sls, expected)
+
+        self.assertTrue(all(b <= a for a, b in zip(sls, sls[1:])), 'short SL never moves up')
+        self.assertGreater(sum(b < a for a, b in zip(sls, sls[1:])), 0, 'SL must actually trail')
+        trade = stats._trades.iloc[0]
+        self.assertEqual(trade.Size, -1)
+        self.assertEqual(trade.ExitBar, bars[-1] + 1, 'stopped out on the bar after the last SL')
+        self.assertGreaterEqual(trade.ExitPrice, sls[-1])
+
     def test_FractionalBacktest(self):
         ubtc_bt = FractionalBacktest(
             BTCUSD['2015':], SmaCross, fractional_unit=1 / 1e6, cash=100,
