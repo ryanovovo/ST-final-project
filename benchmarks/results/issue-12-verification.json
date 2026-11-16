@@ -1,0 +1,66 @@
+{
+  "status": "passed",
+  "cases": 5,
+  "uninstrumented_runs": 15,
+  "profiled_runs": 10,
+  "checks": [
+    "source hashes",
+    "profiler hash",
+    "output fingerprints",
+    "independent AST/pstats attribution",
+    "exclusive totals",
+    "Amdahl formula"
+  ],
+  "profiles": [
+    {
+      "profile": "benchmarks/results/issue-12-profile-sma_cross-10000-1.prof",
+      "status": "passed",
+      "sha256": "a3b29a5c439a36ef23982aa0cc520d3c3e3ba4db1f91937bb1fd752f5f8f4df8"
+    },
+    {
+      "profile": "benchmarks/results/issue-12-profile-sma_cross-10000-2.prof",
+      "status": "passed",
+      "sha256": "b890d538c0e8ece0553de4904aa3467a1b2625d490f0b6531827c89dab98aabc"
+    },
+    {
+      "profile": "benchmarks/results/issue-12-profile-sma_cross-100000-1.prof",
+      "status": "passed",
+      "sha256": "f07dc1f7e151aff79ec3cca8b3ded42baf406cc0a444f234d11729f0f97fdf0d"
+    },
+    {
+      "profile": "benchmarks/results/issue-12-profile-sma_cross-100000-2.prof",
+      "status": "passed",
+      "sha256": "b387429168a9d5217d4762cf9421ef83e596d8717e271d5eb691f565bcce4c3c"
+    },
+    {
+      "profile": "benchmarks/results/issue-12-profile-sma_cross-1000000-1.prof",
+      "status": "passed",
+      "sha256": "51f6fb4270073cfc69d52670a0ee481ce60b8e7c861a8f7ae8d37dffee6c720f"
+    },
+    {
+      "profile": "benchmarks/results/issue-12-profile-sma_cross-1000000-2.prof",
+      "status": "passed",
+      "sha256": "f66313118371471520abb874164b735872c7f5a7784f74169f2e490df6e82b9e"
+    },
+    {
+      "profile": "benchmarks/results/issue-12-profile-bracket_orders-10000-1.prof",
+      "status": "passed",
+      "sha256": "01042f98b24b17854b273cf4bc2865a48a5d6025496caf83dff00619f55d8105"
+    },
+    {
+      "profile": "benchmarks/results/issue-12-profile-bracket_orders-10000-2.prof",
+      "status": "passed",
+      "sha256": "bf5b045975244ee1ceb407bf24a4e998a10273b418e8e877d935e053f840fcb8"
+    },
+    {
+      "profile": "benchmarks/results/issue-12-profile-bracket_orders-100000-1.prof",
+      "status": "passed",
+      "sha256": "41d53f9726dab9759bb34e90b0a637732c12cc619c142504bae88fc89b29faec"
+    },
+    {
+      "profile": "benchmarks/results/issue-12-profile-bracket_orders-100000-2.prof",
+      "status": "passed",
+      "sha256": "7c9fc4dff9541cd89aabfe278aeb1fb7612ca76a6e036f5d7188d7f5adea8f8c"
+    }
+  ]
+}
