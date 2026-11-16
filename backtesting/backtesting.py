@@ -1134,6 +1134,9 @@ class Backtest:
     `strategy` is a `backtesting.backtesting.Strategy`
     _subclass_ (not an instance).
 
+    `engine` selects the `python` (default) or `rust` broker. The Rust broker
+    is under development and does not run a backtest yet.
+
     `cash` is the initial cash to start with.
 
     `spread` is the constant bid-ask spread rate (relative to the price).
@@ -1204,7 +1207,10 @@ class Backtest:
                  hedging=False,
                  exclusive_orders=False,
                  finalize_trades=False,
+                 engine: str = 'python',
                  ):
+        if engine not in ('python', 'rust'):
+            raise ValueError("`engine` must be 'python' or 'rust'")
         if not (isinstance(strategy, type) and issubclass(strategy, Strategy)):
             raise TypeError('`strategy` must be a Strategy sub-type')
         if not isinstance(data, pd.DataFrame):
@@ -1265,6 +1271,7 @@ class Backtest:
             exclusive_orders=exclusive_orders, index=data.index,
         )
         self._strategy = strategy
+        self._engine = engine
         self._results: Optional[pd.Series] = None
         self._finalize_trades = bool(finalize_trades)
 
@@ -1319,7 +1326,12 @@ class Backtest:
             Obviously, this can affect results.
         """
         data = _Data(self._data.copy(deep=False))
-        broker: _Broker = self._broker(data=data)
+        if self._engine == 'python':
+            broker: _Broker = self._broker(data=data)
+        else:
+            from importlib import import_module
+            broker = import_module('backtesting._native').create_broker(
+                data=data, **self._broker.keywords)
         strategy: Strategy = self._strategy(broker, data, kwargs)
 
         strategy.init()

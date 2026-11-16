@@ -22,3 +22,5 @@ build/*
 *~*
 
 .venv/
+rust/target/
+backtesting/_native*.so

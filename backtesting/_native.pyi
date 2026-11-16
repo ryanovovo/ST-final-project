@@ -1,0 +1,3 @@
+from typing import NoReturn
+
+def create_broker(**kwargs: object) -> NoReturn: ...
