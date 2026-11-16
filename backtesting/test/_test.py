@@ -1,6 +1,7 @@
 import inspect
 import multiprocessing as mp
 import os
+import pickle
 import sys
 import time
 import unittest
@@ -85,6 +86,14 @@ class _S(Strategy):
 
 
 class TestBacktest(TestCase):
+    def test_engine_selection_and_pickle(self):
+        for engine in ('python', 'rust'):
+            bt = _Backtest(SHORT_DATA, SmaCross, engine=engine)
+            restored = pickle.loads(pickle.dumps(bt))
+            self.assertEqual(restored._engine, engine)
+        with self.assertRaisesRegex(ValueError, '`engine`'):
+            _Backtest(SHORT_DATA, SmaCross, engine='other')
+
     def test_run(self):
         bt = Backtest(EURUSD, SmaCross)
         bt.run()

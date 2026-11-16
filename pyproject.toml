@@ -76,6 +76,11 @@ dev = [
 [tool.uv]
 environments = ["python_version >= '3.12'"]
 
+[tool.maturin]
+manifest-path = "rust/Cargo.toml"
+module-name = "backtesting._native"
+python-source = "."
+
 [tool.uv.sources]
 backtesting = { workspace = true }
 
