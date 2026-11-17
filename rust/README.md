@@ -1,6 +1,7 @@
-# Development commands
+# Native engine (Rust)
 
-Use `uv` for Python dependencies. From the repository root:
+Build and test the `backtesting._native` extension. Use `uv` for Python
+dependencies, and run these from the repository root:
 
 ```sh
 uv sync --locked
