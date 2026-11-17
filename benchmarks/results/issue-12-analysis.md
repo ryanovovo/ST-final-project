@@ -57,7 +57,7 @@ uv run --no-sync python -m benchmarks.profile_engine \
 
 容器若不能寫入預設 uv cache，可自行設定 `UV_CACHE_DIR=/tmp/st-uv-cache`。沒有額外 profiler 依賴，cProfile／pstats 都是 Python 標準函式庫。原始 `.prof` 可用 `python -m pstats <path>` 開啟，輸入 `sort time`、`stats 25` 或 `sort cumulative` 檢查。
 
-檢查本次保存的五個 case、source hashes 及原始 profiles：`uv run --no-sync python -m benchmarks.verify_profile_engine`。上方重跑命令使用另一個輸出名稱，保留本次的原始證據。
+檢查本次保存的五個 case、source hashes 及原始 profiles：`uv run --no-sync python -m benchmarks.verify_profile_engine`。verifier 以 `git show` 讀取 JSON 記錄的 commit（`7409ee5`）中的原始碼與行號，因此之後引擎或 `uv.lock` 改動也能繼續核對；需要本機 git 歷史中有該 commit。上方重跑命令使用另一個輸出名稱，保留本次的原始證據。
 
 ## 量測結果
 
@@ -75,6 +75,18 @@ Python 3.12.16、NumPy 2.5.4、pandas 3.0.6、Bokeh 3.10.2；套件版本標籤�
 | sma_cross | 1,000,000 | 55,418 | 11.652 | 39.84 (39.81–39.86) | 60.16 | 1.66× | 1.56× |
 | bracket_orders | 10,000 | 2,606 | 3.857 | 93.98 (93.94–94.02) | 6.02 | 16.60× | 6.48× |
 | bracket_orders | 100,000 | 26,322 | 52.311 | 94.35 (93.94–94.75) | 5.65 | 17.69× | 6.63× |
+
+**分類的敏感度：** `_Broker.equity`、`_Broker.next` 等透過 `functools.cached_property.__get__` 讀取 `_position_*` 快取。這個 descriptor 位於 stdlib，依上述規則歸在 Python other，但它的呼叫者全部是 `_Broker`，原生 Broker 持有部位狀態後就不需要這一層。若把這段 self time 改算為 Broker（由同一批 `.prof` 的 caller edge 計算，兩份 profile 取中位數）：
+
+| Workload | Bars | Broker % | 模型上限 | Broker 10× 時整體倍率 |
+|---|---:|---:|---:|---:|
+| sma_cross | 10,000 | 35.12 → 38.43 | 1.54× → 1.62× | 1.46× → 1.53× |
+| sma_cross | 100,000 | 39.28 → 42.98 | 1.65× → 1.75× | 1.55× → 1.63× |
+| sma_cross | 1,000,000 | 39.84 → 43.55 | 1.66× → 1.77× | 1.56× → 1.64× |
+| bracket_orders | 10,000 | 93.98 → 94.36 | 16.60× → 17.72× | 6.48× → 6.63× |
+| bracket_orders | 100,000 | 94.35 → 94.79 | 17.69× → 19.18× | 6.63× → 6.81× |
+
+主表維持原本的分類規則，與 JSON 及 verifier 一致；上表只說明分類邊界對估算的影響。SMA 的結論不變：只換 Broker 的整體加速有限。
 
 ### 10 萬根的互斥分類
 
