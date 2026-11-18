@@ -1,10 +1,14 @@
 import unittest
+import warnings
 from importlib import import_module
+from itertools import product
 
 import numpy as np
-from pandas.testing import assert_frame_equal
+import pandas as pd
+from pandas.testing import assert_frame_equal, assert_series_equal
 
 from backtesting import Backtest, Strategy
+from backtesting.backtesting import Order, Position, Trade
 from backtesting.test import GOOG
 
 
@@ -39,9 +43,7 @@ class TestNativeBuild(unittest.TestCase):
                 raise AssertionError('Strategy.init ran before settings were rejected')
 
         cases = (
-            ('spread', .001),
-            ('commission', .001),
-            ('commission', (0, 0)),
+            ('spread', 1),
             ('commission', lambda size, price: 0),
             ('margin', .5),
             ('trade_on_close', True),
@@ -52,10 +54,163 @@ class TestNativeBuild(unittest.TestCase):
             with self.subTest(setting=name, value=value), self.assertRaisesRegex(NotImplementedError, name):
                 Backtest(GOOG.iloc[:20], MustNotInit, engine='rust', **{name: value}).run()
 
-    def test_orders_are_rejected(self):
-        class Buy(NoOp):
-            def next(self):
-                self.buy()
+    def test_market_orders_match_python(self):
+        tags = [{'side': 'first'}, ['second'], object(), 'close first', 'final bar']
+        open_prices = np.array([101, 102, 107, 98, 114, 96, 109, 106, 99, 103])
+        close_prices = np.array([100, 106, 104, 112, 101, 108, 110, 103, 106, 102])
+        data = pd.DataFrame(dict(Open=open_prices, Close=close_prices,
+                                 High=np.maximum(open_prices, close_prices) + 1,
+                                 Low=np.minimum(open_prices, close_prices) - 1),
+                            index=pd.date_range('2026-01-01', periods=len(open_prices)))
 
-        with self.assertRaisesRegex(NotImplementedError, 'orders'):
-            Backtest(GOOG.iloc[:20], Buy, engine='rust').run()
+        class Market(Strategy):
+            direction = 1
+
+            def init(self):
+                # Init sees the full data and may queue an order before the first broker step.
+                self.mark_in_init = self.equity
+                self.observations = []
+                self.first = self.enter(2, tags[0])
+                assert self.orders[0] is self.first
+
+            def enter(self, size, tag):
+                return (self.buy if self.direction > 0 else self.sell)(size=size, tag=tag)
+
+            def exit(self, size, tag):
+                return (self.sell if self.direction > 0 else self.buy)(size=size, tag=tag)
+
+            def next(self):
+                bar = len(self.data) - 1
+                if bar == 1:
+                    self.first_trade = self.trades[0]
+                    assert isinstance(self.first, Order)
+                    assert isinstance(self.first_trade, Trade)
+                    assert isinstance(self.position, Position)
+                    assert self.first_trade.tag is tags[0]
+                    assert not self.orders
+                    self.enter(3, tags[1])
+                elif bar == 2:
+                    assert self.trades[0] is self.first_trade
+                    self.exit(6, tags[2])  # Net both trades in FIFO order, then reverse one unit.
+                elif bar == 3:
+                    assert self.closed_trades[0] is self.first_trade
+                    assert self.first_trade.exit_bar == bar
+                    assert self.first_trade.exit_time == self.data.index[-1]
+                    assert self.first.size == 2 * self.direction
+                    self.exit(2, tags[3])
+                elif bar == 4:
+                    target = self.trades[-1]
+                    target.close()
+                    target.close()  # Multiple close orders leave one closed trade.
+                    assert self.orders[0].parent_trade is target and not self.orders[0].is_contingent
+                    assert self.orders[0].tag is target.tag
+                    pending = self.orders[0]
+                    assert self.orders[0] is pending
+                elif bar == 5:
+                    self.position.close()
+                elif bar == 7:
+                    self.enter(1, tags[1])
+                elif bar == 9:
+                    # Finalizing prioritizes closing the open trade, then fills the last order.
+                    self.exit(1, tags[4])
+
+                self.observations.append((
+                    self.equity, self.position.size, self.position.pl, self.position.pl_pct,
+                    [order.size for order in self.orders],
+                    [(trade.size, trade.entry_bar, trade.entry_price, trade.pl,
+                      trade.pl_pct, trade.value) for trade in self.trades],
+                ))
+
+        for direction, finalize, spread, commission in product(
+                (1, -1), (False, True), (0, .015), (0, .002, (2.5, 0), (1, -.002))):
+            with self.subTest(direction=direction, finalize=finalize, spread=spread, commission=commission):
+                options = dict(cash=10_000, spread=spread, commission=commission,
+                               finalize_trades=finalize)
+                results = []
+                messages = []
+                for engine in ('python', 'rust'):
+                    with warnings.catch_warnings(record=True) as caught:
+                        warnings.simplefilter('always')
+                        results.append(Backtest(data, Market, engine=engine, **options).run(direction=direction))
+                    messages.append([(item.category, str(item.message)) for item in caught])
+                expected, actual = results
+                self.assertEqual(messages[0], messages[1])
+                self.assertEqual(actual['_strategy'].mark_in_init, expected['_strategy'].mark_in_init)
+                self.assertEqual(actual['_strategy'].observations, expected['_strategy'].observations)
+                self.assertEqual(actual['_strategy']._broker._cash, expected['_strategy']._broker._cash)
+                for field in ('_trades', '_equity_curve'):
+                    assert_frame_equal(actual[field], expected[field], check_exact=True)
+                assert_series_equal(actual.drop(['_strategy', '_trades', '_equity_curve']),
+                                    expected.drop(['_strategy', '_trades', '_equity_curve']),
+                                    check_exact=False, rtol=1e-9, atol=1e-6)
+
+                trades = actual['_trades']
+                self.assertEqual(trades['EntryBar'].tolist()[:2], [1, 2])
+                self.assertEqual(trades['ExitBar'].tolist()[:2], [3, 3])
+                if finalize:
+                    self.assertEqual(trades.iloc[-1]['ExitBar'], 9)
+                    self.assertEqual(trades.iloc[-1]['ExitPrice'], open_prices[-1])
+                    self.assertIs(actual['_strategy'].trades[-1].tag, tags[4])
+
+    def test_init_ohlc_changes_are_loaded_after_init(self):
+        class AdjustPrices(NoOp):
+            def init(self):
+                self.original_open = self.data.Open
+                self.data.df['Open'] = self.original_open + 3
+                self.buy(size=1)
+
+        data = GOOG.iloc[:10].copy()
+        expected = Backtest(data, AdjustPrices, finalize_trades=True).run()
+        actual = Backtest(data, AdjustPrices, engine='rust', finalize_trades=True).run()
+        self.assertEqual(actual['_trades'].iloc[0]['EntryPrice'], data.Open.iloc[1] + 3)
+        assert_frame_equal(actual['_trades'], expected['_trades'], check_exact=True)
+        assert_frame_equal(actual['_equity_curve'], expected['_equity_curve'], check_exact=True)
+
+    def test_unsupported_trading_features_fail_explicitly(self):
+        class Submit(NoOp):
+            order_args = {}
+
+            def init(self):
+                self.buy(**self.order_args)
+
+        for args in ({'size': .5}, {'size': 1, 'limit': 80}, {'size': 1, 'stop': 120},
+                     {'size': 1, 'sl': 80}, {'size': 1, 'tp': 120}):
+            with self.subTest(args=args), self.assertRaisesRegex(NotImplementedError, 'orders'):
+                Backtest(GOOG.iloc[:5], Submit, engine='rust').run(order_args=args)
+
+        class UnsupportedAction(NoOp):
+            action = None
+
+            def init(self):
+                self.buy(size=2)
+
+            def next(self):
+                self.action(self)
+
+        for action, message in (
+            (lambda s: s.trades[0].close(.5), 'partial closes'),
+            (lambda s: s.sell(size=1), 'partial closes'),
+            (lambda s: s.buy(size=10_000), 'insufficient margin'),
+            (lambda s: s.buy(size=1).cancel(), 'Order.cancel'),
+            (lambda s: setattr(s.trades[0], 'sl', 80), 'stop-loss'),
+            (lambda s: setattr(s.trades[0], 'tp', 120), 'take-profit'),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(NotImplementedError, message):
+                Backtest(GOOG.iloc[:5], UnsupportedAction, engine='rust').run(action=action)
+
+        with self.assertRaisesRegex(NotImplementedError, 'representable as float64'):
+            data = GOOG.iloc[:5].copy()
+            data['Open'] = (2 ** 53 + 1)
+            Backtest(data, NoOp, engine='rust').run()
+
+    def test_bankruptcy_is_rejected(self):
+        class LoseCash(NoOp):
+            def init(self):
+                self.sell(size=5)
+
+        prices = np.array([100., 100., 300.])
+        data = pd.DataFrame({key: prices for key in ('Open', 'High', 'Low', 'Close')},
+                            index=pd.date_range('2026-01-01', periods=3))
+        with self.assertRaisesRegex(NotImplementedError, 'bankruptcy'):
+            Backtest(data, LoseCash, cash=600, commission=.01,
+                     engine='rust', finalize_trades=True).run()
