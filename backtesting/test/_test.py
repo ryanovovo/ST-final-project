@@ -2,6 +2,7 @@ import inspect
 import multiprocessing as mp
 import os
 import pickle
+import subprocess
 import sys
 import time
 import unittest
@@ -83,6 +84,101 @@ class SmaCross(Strategy):
 class _S(Strategy):
     def init(self):
         super().init()
+
+
+class _StaleReferenceStrategy(Strategy):
+    operation = None
+    tp_price = 90.
+
+    def init(self):
+        self.order = self.trade = None
+
+    def next(self):
+        bar = len(self.data)
+        if bar == 3:
+            if self.operation == 'cancel':
+                self.order = self.buy(size=1)
+            else:
+                self.buy(size=1, sl=97.5)
+        elif bar == 4 and self.operation != 'cancel':
+            self.trade = self.closed_trades[-1]
+        elif bar == 8:
+            if self.operation == 'cancel':
+                self.order.cancel()
+            elif self.operation == 'sl':
+                self.trade.sl = 1.
+            elif self.operation == 'tp':
+                self.trade.tp = self.tp_price
+
+
+class _FractionalUnitSizeStrategy(Strategy):
+    def init(self):
+        pass
+
+    def next(self):
+        if len(self.data) == 3:
+            self.buy(size=2.5)
+
+
+class TestIssue23Oracle(TestCase):
+    """Record Python v0.6.6 behavior for the #23 differential cases."""
+
+    def setUp(self):
+        close = 100. - np.arange(30)
+        self.data = pd.DataFrame(
+            dict(Open=close, High=close + 1, Low=close - 1, Close=close),
+            index=pd.date_range('2020', periods=len(close)),
+        )
+
+    def test_cancel_filled_order(self):
+        with self.assertRaises(ValueError):
+            Backtest(self.data, _StaleReferenceStrategy).run(operation='cancel')
+
+    def test_set_sl_after_stop_loss(self):
+        with self.assertRaises(ValueError):
+            Backtest(self.data, _StaleReferenceStrategy).run(operation='sl')
+
+    def test_set_tp_after_trade_closes_raises_on_matching_bar(self):
+        # The setter queues the TP on bar 8. Bar 9 processes it before Strategy.next().
+        result = _Backtest(self.data.iloc[:8], _StaleReferenceStrategy).run(operation='tp')
+        self.assertEqual(result['_strategy'].orders[0].limit, 90.)
+        with self.assertRaises(AssertionError):
+            _Backtest(self.data.iloc[:9], _StaleReferenceStrategy).run(operation='tp')
+
+    def test_set_tp_after_trade_closes_stays_pending_when_unmatched(self):
+        result = Backtest(self.data, _StaleReferenceStrategy).run(operation='tp', tp_price=110.)
+        self.assertEqual(result['# Trades'], 1)
+        self.assertEqual(result['_strategy'].orders[0].limit, 110.)
+
+    def test_inverted_ohlc_and_negative_prices(self):
+        class Noop(Strategy):
+            def init(self):
+                pass
+
+            def next(self):
+                pass
+
+        swap_high_low = {'High': 'Low', 'Low': 'High'}
+        for scenario, data in (
+            ('inverted range', self.data.rename(columns=swap_high_low)),
+            ('negative prices', (-self.data).rename(columns=swap_high_low)),
+        ):
+            with self.subTest(scenario=scenario):
+                self.assertEqual(Backtest(data, Noop).run()['# Trades'], 0)
+
+    def test_fractional_unit_size_rejected_normally(self):
+        with self.assertRaisesRegex(AssertionError, 'size must be'):
+            Backtest(SHORT_DATA, _FractionalUnitSizeStrategy).run()
+
+    def test_fractional_unit_size_truncated_under_optimization(self):
+        script = (
+            'from backtesting.test._test import Backtest, SHORT_DATA, _FractionalUnitSizeStrategy\n'
+            'result = Backtest(SHORT_DATA, _FractionalUnitSizeStrategy).run()\n'
+            'print(result._trades.Size.tolist())\n'
+        )
+        result = subprocess.run([sys.executable, '-O', '-c', script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), '[2]')
 
 
 class TestBacktest(TestCase):
