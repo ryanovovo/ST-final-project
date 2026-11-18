@@ -13,14 +13,14 @@ Breakdown columns:
 
 * strategy: time in `Strategy.next()` excluding order creation. This code stays
   in Python, so with a native engine it also bears the cross-language call cost.
-* engine: the part in scope for the native rewrite: the bar loop, order
-  processing, and order creation (`_Broker.new_order`).
+* engine: time in the bar loop and broker, excluding the measured strategy and stats time.
 * stats: `compute_stats()`, which stays in Python.
 
 Usage:
 
     python -m benchmarks.run_baseline
     python -m benchmarks.run_baseline --bars 10000 --repeat 1 --workloads noop sma_cross
+    python -m benchmarks.run_baseline --engine rust --bars 10000 --repeat 1 --workloads noop
 
 Run from the repository root, so that this checkout is what gets measured.
 """
@@ -46,7 +46,7 @@ import numpy as np
 import pandas as pd
 
 import backtesting
-import backtesting.backtesting as engine
+import backtesting.backtesting as backtesting_module
 from backtesting import Backtest, Strategy
 from backtesting.lib import crossover
 from backtesting.test import SMA
@@ -156,7 +156,7 @@ def instrument(strategy_class: Any) -> dict[str, float]:
             seconds['strategy_next'] += time.perf_counter() - start
             inside_strategy[0] = False
 
-    original_new_order = engine._Broker.new_order
+    original_new_order = backtesting_module._Broker.new_order
     timed_new_order = timed(original_new_order, 'orders')
 
     def new_order(*args, **kwargs):
@@ -165,12 +165,12 @@ def instrument(strategy_class: Any) -> dict[str, float]:
 
     strategy_class.init = timed(strategy_class.init, 'init')
     strategy_class.next = strategy_next
-    engine._Broker.new_order = new_order  # type: ignore[method-assign]
-    engine.compute_stats = timed(engine.compute_stats, 'stats')
+    backtesting_module._Broker.new_order = new_order  # type: ignore[method-assign]
+    backtesting_module.compute_stats = timed(backtesting_module.compute_stats, 'stats')
     return seconds
 
 
-def measure(workload: str, bars: int, seed: int, instrumented: bool) -> dict:
+def measure(workload: str, bars: int, seed: int, instrumented: bool, engine: str = 'python') -> dict:
     warnings.simplefilter('ignore')
     strategy_class, options = WORKLOADS[workload]
     seconds = instrument(strategy_class) if instrumented else None
@@ -179,7 +179,8 @@ def measure(workload: str, bars: int, seed: int, instrumented: bool) -> dict:
     gc.collect()
     rss_before = peak_rss_bytes()
     start = time.perf_counter()
-    backtest = Backtest(data, strategy_class, cash=INITIAL_CASH, finalize_trades=True, **options)
+    backtest = Backtest(data, strategy_class, cash=INITIAL_CASH, finalize_trades=True,
+                        engine=engine, **options)
     constructed = time.perf_counter()
     stats = backtest.run()
     end = time.perf_counter()
@@ -204,10 +205,10 @@ def measure(workload: str, bars: int, seed: int, instrumented: bool) -> dict:
     return result
 
 
-def spawn_worker(workload: str, bars: int, seed: int, instrumented: bool) -> dict:
+def spawn_worker(workload: str, bars: int, seed: int, instrumented: bool, engine: str = 'python') -> dict:
     env = {**os.environ, 'TQDM_DISABLE': '1', 'PYTHONHASHSEED': '0'}
     command = [sys.executable, '-m', 'benchmarks.run_baseline',
-               '--worker', workload, str(bars), str(seed), str(int(instrumented))]
+               '--worker', workload, str(bars), str(seed), str(int(instrumented)), engine]
     process = subprocess.run(command, cwd=REPO_ROOT, env=env, capture_output=True, text=True)
     if process.returncode:
         sys.exit(f'Worker failed for {workload} with {bars} bars:\n{process.stderr}')
@@ -218,13 +219,13 @@ def git(*args: str) -> str:
     return subprocess.run(['git', *args], cwd=Path(__file__).parent, capture_output=True, text=True).stdout.strip()
 
 
-def environment() -> dict:
+def environment(engine: str = 'python') -> dict:
     return {
         'timestamp': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'git_describe': git('describe', '--tags', '--always'),
         'git_commit': git('rev-parse', 'HEAD'),
         'git_dirty': bool(git('status', '--porcelain', '--untracked-files=no')),
-        'engine': 'python',
+        'engine': engine,
         'python': platform.python_version(),
         'platform': platform.platform(),
         'machine': platform.machine(),
@@ -246,9 +247,9 @@ def summarize(values: list[float]) -> dict:
     }
 
 
-def benchmark(workload: str, bars: int, seed: int, repeat: int) -> dict:
-    runs = [spawn_worker(workload, bars, seed, instrumented=False) for _ in range(repeat)]
-    instrumented = spawn_worker(workload, bars, seed, instrumented=True)
+def benchmark(workload: str, bars: int, seed: int, repeat: int, engine: str = 'python') -> dict:
+    runs = [spawn_worker(workload, bars, seed, instrumented=False, engine=engine) for _ in range(repeat)]
+    instrumented = spawn_worker(workload, bars, seed, instrumented=True, engine=engine)
     outcomes = {(run['trades'], run['equity_final']) for run in (*runs, instrumented)}
     if len(outcomes) > 1:
         sys.exit(f'{workload} with {bars} bars is not deterministic: {outcomes}')
@@ -283,12 +284,15 @@ def markdown_table(results: list[dict]) -> str:
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == '--worker':
         workload, bars, seed, instrumented = sys.argv[2:6]
-        print(json.dumps(measure(workload, int(bars), int(seed), instrumented == '1')))
+        engine = sys.argv[6] if len(sys.argv) > 6 else 'python'
+        print(json.dumps(measure(workload, int(bars), int(seed), instrumented == '1', engine)))
         return
 
     parser = argparse.ArgumentParser(description='Measure the performance baseline of the backtesting engine.')
     parser.add_argument('--bars', type=int, nargs='+', default=list(DEFAULT_BARS))
-    parser.add_argument('--workloads', nargs='+', choices=list(WORKLOADS), default=list(WORKLOADS))
+    parser.add_argument('--engine', choices=('python', 'rust'), default='python')
+    parser.add_argument('--workloads', nargs='+', choices=list(WORKLOADS),
+                        help='defaults to all workloads for Python and noop for Rust')
     parser.add_argument('--repeat', type=int, default=DEFAULT_REPEAT, help='uninstrumented runs per measurement')
     parser.add_argument('--seed', type=int, default=DEFAULT_SEED)
     parser.add_argument('--output', type=Path, help='result JSON; defaults to a new file in benchmarks/results/')
@@ -296,12 +300,13 @@ def main():
     if args.repeat < 1:
         parser.error('--repeat must be at least 1')
 
-    env = environment()
+    workloads = args.workloads or (['noop'] if args.engine == 'rust' else list(WORKLOADS))
+    env = environment(args.engine)
     results = []
-    for workload in args.workloads:
+    for workload in workloads:
         for bars in args.bars:
             print(f'Measuring {workload} with {bars:,} bars ...', file=sys.stderr, flush=True)
-            results.append(benchmark(workload, bars, args.seed, args.repeat))
+            results.append(benchmark(workload, bars, args.seed, args.repeat, engine=args.engine))
 
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     output = args.output or RESULTS_DIR / f"{env['engine']}-{env['git_describe']}-{stamp}.json"

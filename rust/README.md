@@ -16,6 +16,24 @@ extension into the same `.venv` created by `uv sync`; `--no-sync` keeps it
 installed for the following commands. A later `uv sync` may remove the native
 extension, in which case run `maturin develop` again.
 
-`Backtest(..., engine='python')` is the default. `engine='rust'` selects the
-native broker entry point, which currently raises `NotImplementedError` until
-issue #53 implements the first runnable broker.
+## No-order backtests (#53)
+
+`Backtest(..., engine='python')` is the default. Use `engine='rust'` for strategies
+that place no orders. The Python loop calls the Rust broker on each processed bar
+to record equity. Python fills the warm-up bars and builds the reported equity
+curve. Both values of `finalize_trades` are supported,
+including the extra broker call on the last bar when finalizing.
+
+The Rust broker supports positive initial cash with the default trading settings
+(`spread=0`, scalar `commission=0`, `margin=1`, `trade_on_close=False`,
+`hedging=False`, and `exclusive_orders=False`). Other trading settings, including
+tuple and callable commissions, raise `NotImplementedError` when `run()` creates
+the broker, before the strategy starts. A strategy that attempts to place an
+order also raises `NotImplementedError` at the point of submission.
+
+Run the `noop` workload and the test that compares the full equity curve with Python:
+
+```sh
+uv run --no-sync python -m benchmarks.run_baseline --engine rust --workloads noop --bars 10000 --repeat 1
+uv run --no-sync python -m unittest backtesting.test.test_native.TestNativeBuild.test_noop_matches_python
+```
