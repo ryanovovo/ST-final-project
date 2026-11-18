@@ -1,0 +1,155 @@
+# Mutation testing 基準（v0.6.6）
+
+Refs #39。量測原生引擎要取代的程式碼，作為第二週補測試與後續差分測試的依據。
+
+| 指標 | 補測試前（基準） | 補測試後（#54、#56） |
+|---|---:|---:|
+| **Mutation Score** | **74.66%**（501 / 671） | **77.20%**（518 / 671） |
+| 已涵蓋 mutant 的殺死率 | 79.78%（501 / 628） | 82.48%（518 / 628） |
+| 殺死 | 501 | 518 |
+| 存活 | 127 | 110 |
+| 沒有測試涵蓋 | 43 | 43 |
+| Mutant 總數 | 671 | 671 |
+
+Mutation Score 為「殺死 / Mutant 總數」，沒有測試涵蓋的 mutant 視為存活。這 43 個 mutant 全部在 `Order.__repr__` 與 `Trade.__repr__`，仍屬於量測範圍。分母固定為全部 mutant，日後有測試開始執行 `__repr__` 時，分數只會上升，不會因為分母變大而下降。
+
+「已涵蓋 mutant 的殺死率」為「殺死 / (殺死 + 存活)」，只看測試有執行到的 mutant，用來判斷現有測試的斷言強度。
+
+## 範圍
+
+- **Mutate 的程式碼：** `backtesting/backtesting.py` 中的 `_Broker`、`Order`、`Trade`、`Position`，也就是 PR #13 定案的原生引擎範圍。`Strategy`、`Backtest` 與 `lib.py` 不計入（#30 的測試改的是 `lib.py`，所以不影響分數）。
+- **不會被 mutate 的程式碼：** mutmut 不會 mutate 有 decorator 的函式。`@property`、`@cached_property` 與 setter 都沒有產生 mutant，例如 `Position.size`、`Position.pl`、`Trade.pl`、`Trade.sl` 的 setter、`_Broker.equity`、`_Broker.margin_available`、`_Broker._position_*`。`Trade.sl`／`Trade.tp` setter 的實作在 `Trade.__set_contingent`，有計入。
+- **測試：** 全部單元測試透過 pytest 執行，設 `SKIP_TIMING_TESTS=1`，並排除：
+  - `TestDocs`：需要 `README.md` 與 `doc/`，mutmut 不會複製到 `mutants/`
+  - `TestLib::test_MultiBacktest`：在 mutmut 下每個 mutant 要 2 分鐘以上，且會開一整個 process pool。它執行的 broker 程式碼都有其他較快的測試涵蓋。
+
+## 各函式（基準）
+
+| 函式 | Mutants | 殺死 | 存活 | 沒有測試 | Score |
+|---|---:|---:|---:|---:|---:|
+| `Order.__init__` | 10 | 10 | 0 | 0 | 100.0% |
+| `Order.__repr__` | 31 | 0 | 0 | 31 | 0.0% |
+| `Order._replace` | 6 | 6 | 0 | 0 | 100.0% |
+| `Order.cancel` | 4 | 3 | 1 | 0 | 75.0% |
+| `Position.__bool__` | 2 | 2 | 0 | 0 | 100.0% |
+| `Position.__init__` | 1 | 1 | 0 | 0 | 100.0% |
+| `Position.close` | 2 | 2 | 0 | 0 | 100.0% |
+| `Trade.__init__` | 11 | 11 | 0 | 0 | 100.0% |
+| `Trade.__repr__` | 12 | 0 | 0 | 12 | 0.0% |
+| `Trade.__set_contingent` | 41 | 35 | 6 | 0 | 85.4% |
+| `Trade._copy` | 1 | 1 | 0 | 0 | 100.0% |
+| `Trade._replace` | 6 | 6 | 0 | 0 | 100.0% |
+| `Trade.close` | 36 | 28 | 8 | 0 | 77.8% |
+| `_Broker.__init__` | 43 | 30 | 13 | 0 | 69.8% |
+| `_Broker._adjusted_price` | 8 | 8 | 0 | 0 | 100.0% |
+| `_Broker._close_trade` | 24 | 24 | 0 | 0 | 100.0% |
+| `_Broker._commission_func` | 4 | 4 | 0 | 0 | 100.0% |
+| `_Broker._open_trade` | 20 | 20 | 0 | 0 | 100.0% |
+| `_Broker._process_orders` | 271 | 211 | 60 | 0 | 77.9% |
+| `_Broker._reduce_trade` | 31 | 19 | 12 | 0 | 61.3% |
+| `_Broker._trades_cache_clear` | 9 | 9 | 0 | 0 | 100.0% |
+| `_Broker.new_order` | 76 | 55 | 21 | 0 | 72.4% |
+| `_Broker.next` | 22 | 16 | 6 | 0 | 72.7% |
+| **合計** | **671** | **501** | **127** | **43** | **74.66%** |
+
+Score 為「殺死 / Mutants」。除了兩個 `__repr__`，其他函式都沒有未涵蓋的 mutant，兩種算法結果相同。
+
+## 存活的 mutant 分類（基準）
+
+| 類別 | 數量 | 說明 |
+|---|---:|---|
+| 語意 | 59 | 改變了撮合、部位或資金的行為，但沒有測試察覺。真正的缺口。 |
+| 訊息字串 | 41 | 只改了 `assert`、`warn`、`raise` 的訊息文字，或把訊息換成 `None` |
+| 輸入驗證 | 18 | `cash`、`margin`、手續費、`portion`、SL／TP 價格的邊界，例如 `cash > 0` 改成 `cash >= 0` |
+| 內部不變條件 | 9 | 正常使用時不會觸發的 `assert`，例如 `_reduce_trade` 開頭的方向檢查 |
+
+### 語意缺口
+
+依主題整理，括號內為 mutant 編號（`mutmut show` 可以看 diff）：
+
+| 主題 | 數量 | 例子 | 後續 |
+|---|---:|---|---|
+| 撮合的邊界比較 | 21 | stop／limit 觸發的 `>` 與 `>=`（`_process_orders` 24、31、32、37）；同一根 K 棒 SL／TP 的悲觀判定（228–238、242–249） | 價格剛好等於 stop、limit、SL、TP 的邊界值測試；差分測試（#47）也要產生這類輸入 |
+| 部分平倉 | 11 | 部分平倉後 SL／TP 單的 size 沒跟著更新（`_reduce_trade` 15–18）；平倉複本的欄位（21–24）；`Trade.close` 的單位換算（17、20）；`need_size` 的比較（`_process_orders` 176） | 有 SL／TP 的交易被部分平倉的測試 |
+| 破產 | 5 | `equity <= 0` 改成 `< 0` 或 `<= 1`；破產後的 cash、equity 歸零（`_Broker.next` 9、10、19、20、21） | 破產情境的測試，E3（#46）也要涵蓋 |
+| 下單檢查與佇列 | 9 | SL／TP 檢查的 `<` 與 `<=`（`new_order` 25、28 多單，39、41、42 空單）；`size > 0` 改成 `>= 0`（16）；SL 單插在佇列最前面（73、75）；`exclusive_orders`（68） | 空單與 `exclusive_orders` 由 #29 補上；多單的邊界值與 SL 單排序還沒有測試 |
+| 比例下單與保證金 | 4 | `//` 改成 `/`、`* leverage` 改成 `/ leverage`（`_process_orders` 153、155）；不足一單位時的取消（162、163） | #29、#27 |
+| `tag` 傳遞 | 4 | 平倉單與 SL／TP 單沒有帶上 trade 的 `tag`（`Trade.close` 27、31，`__set_contingent` 30、33） | 帶 `tag` 的部分平倉與 SL／TP 測試 |
+| 迴圈控制 | 3 | `reprocess_orders = None`（`_process_orders` 15）；`continue` 改成 `break`（171、207） | 同一根有多筆訂單時的處理順序測試 |
+| 其他 | 2 | `Order.cancel` 的 TP 分支（4）；`__set_contingent` 沒取消舊單（12） | #29 |
+
+## 補測試後
+
+把 #54（#29）、#55（#30）、#56（#27）合併後，以相同設定重新量測。多殺死 17 個 mutant，沒有原本被殺死、合併後卻存活的 mutant。
+
+| 函式 | 存活（前 → 後） | Score（前 → 後） |
+|---|---:|---:|
+| `Order.cancel` | 1 → 0 | 75.0% → 100.0% |
+| `Trade.__set_contingent` | 6 → 4 | 85.4% → 90.2% |
+| `Trade.close` | 8 → 7 | 77.8% → 80.6% |
+| `_Broker._process_orders` | 60 → 56 | 77.9% → 79.3% |
+| `_Broker._reduce_trade` | 12 → 10 | 61.3% → 67.7% |
+| `_Broker.new_order` | 21 → 14 | 72.4% → 81.6% |
+| **合計** | **127 → 110** | **74.66% → 77.20%** |
+
+其餘函式沒有變化。存活的 110 個 mutant 中，語意 48 個、訊息字串 36 個、輸入驗證 17 個、內部不變條件 9 個。
+
+#56 第一版的 `test_position_close_portion` 沒有殺死 `Trade.close` 的 mutant 20（`* portion` 改成 `/ portion`）。平倉單在撮合時會被限制在交易的 size 以內，這個 mutant 會一次平掉整筆交易，而原本的斷言是依實際的平倉筆數推算期望值，剛好也成立。改成要求完整的 `5, 2, 2, 1` 拆分後才殺死它。mutant 17（`max(1, …)` 改成 `max(2, …)`）在這份資料上是等價的：剩餘 2 單位時兩者才會不同，而 10 單位的拆分不會出現剩餘 2 單位。
+
+## 與 #27、#29、#30 對照
+
+逐一把新殺死的 17 個 mutant 套用到 7 個新增或修改的測試，結果如下（`mutmut show` 可以看 diff）：
+
+| Issue（PR） | 測試 | 殺死的 mutant |
+|---|---|---|
+| #29（#54） | `test_short_order_requires_tp_below_price_below_sl` | `new_order` 39、41、42（空單檢查的邊界與 `limit or stop`）；44、46、47（空單的錯誤訊息，測試用 regex 比對） |
+| #29（#54） | `test_exclusive_orders_cancel_pending_orders_but_keep_contingent_ones` | `new_order` 68（取消 contingent 單而不是一般訂單）；`Order.cancel` 4 |
+| #29（#54） | `test_relative_size_order_canceled_when_not_enough_for_one_unit` | `_process_orders` 158、160（警告訊息）、162（沒有移除訂單） |
+| #29（#54） | `test_setting_trade_sl_tp_to_none_cancels_contingent_orders` | `__set_contingent` 7（`price is None` 的判斷）、12（沒有取消舊單）；`Order.cancel` 4 |
+| #27（#56） | `test_broker_params` | `_process_orders` 155（`* leverage` 改成 `/ leverage`） |
+| #27（#56） | `test_position_close_portion` | `Trade.close` 20；`_reduce_trade` 21、24（平倉複本的 size） |
+| #30（#55） | — | 改的是 `lib.py`，不在量測範圍內 |
+
+#29 合計 13 個，#27 合計 4 個。
+
+**#29 列出的分支**都有對應的 mutant 被殺死。唯一仍存活的相關 mutant 是 `_process_orders` 163：不足一單位而取消訂單後，`continue` 改成 `break`。測試裡同一根只有一筆訂單，兩者結果相同；要殺死它需要同一根有多筆訂單，其中一筆因保證金不足被取消。
+
+**#27 的三個測試**補上斷言後殺死 4 個 mutant。這三個測試執行到的程式碼中，仍有幾類 mutant 存活，原因是情境沒有涵蓋，不是斷言不夠：
+
+- `_reduce_trade` 15–18、22、23：部分平倉時 SL／TP 單的處理。`test_position_close_portion` 的交易沒有設 SL／TP。
+- `Trade.close` 17：如上所述，在這份資料上是等價的。
+- `_process_orders` 153（`//` 改成 `/`）：`int()` 會再取整數，只有在換算結果剛好落在整數附近時才會不同。
+
+mutmut 的結果無法直接找出「沒有斷言」的測試。存活的 mutant 大多是現有測試沒有涵蓋的情境，例如價格剛好等於 stop 或 SL，因此除了 #27 的三個測試，沒有發現其他需要補斷言的測試。後續要補的情境列在上面的「語意缺口」。
+
+## 環境
+
+- 基準量測使用 commit `107121a`。PR rebase 後，量測範圍內的 `_Broker`、`Order`、`Trade`、`Position` 四個類別與該 commit 相同。補測試後的量測是本機把 #54、#55、#56 合併後的結果。
+- Linux 6.18（WSL2），Intel Core i5-13600K（20 執行緒），24 GB 記憶體
+- Python 3.12.14、mutmut 3.8.1、pytest 9.2.0、pandas 3.0.6、numpy 2.5.4、bokeh 3.10.2
+- `--max-children 4`，基準耗時 14 分 29 秒，每個 worker 約 450 MB
+
+## 重現方式
+
+```bash
+uv sync
+rm -rf mutants
+TQDM_DISABLE=1 BOKEH_BROWSER=none SKIP_TIMING_TESTS=1 uv run mutmut run --max-children 4 \
+    'backtesting.backtesting.xǁ_Brokerǁ*' 'backtesting.backtesting.xǁOrderǁ*' \
+    'backtesting.backtesting.xǁTradeǁ*' 'backtesting.backtesting.xǁPositionǁ*'
+uv run mutmut results                    # 列出存活的 mutant
+uv run mutmut show <mutant 名稱>          # 看單一 mutant 的 diff
+```
+
+- **`--max-children` 不要一開始就設很大。** 每個 worker 都是載入了 pandas、bokeh 與整個測試套件的 pytest 程序。曾經用 16 個 worker（當時還包含 `test_MultiBacktest`）耗盡 15 GB 記憶體，WSL 必須重開。
+- 結果快取在 `mutants/`（已列入 `.gitignore`）。測試或設定改變後要先刪除 `mutants/` 再量。
+
+## 能否放進 CI
+
+目前不放進 required check：
+
+- 本機 4 個 worker 約 15 分鐘。GitHub 的標準 Linux runner 是 4 vCPU、16 GB，推估時間相近或更長，對每個 PR 來說太慢。
+- 建議另開非 required 的 workflow，用 `workflow_dispatch` 與每週排程執行，並把 `mutants/` 的結果上傳成 artifact，追蹤分數變化。
+- mutmut 會快取結果，設定也有依 git 變更只重跑受影響函式的選項（`use_git_change_detection`）。對改動 `backtesting/backtesting.py` 的 PR 做增量執行可能可行，但效果還沒有驗證。
+
+這個 workflow 可以和 #48（差分測試進 CI）一起規劃。
