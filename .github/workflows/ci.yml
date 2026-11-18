@@ -30,10 +30,14 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
       - run: uv sync
-      - run: time uv run coverage run --rcfile=benchmarks/coverage.cfg -m backtesting.test
-      - run: uv run coverage combine --rcfile=benchmarks/coverage.cfg
-      # Linux measures 92.18% or 93.02%, depending on whether a worker's data survives
-      - run: uv run coverage report --rcfile=benchmarks/coverage.cfg --fail-under=92
+      - run: time uv run --no-sync coverage run --rcfile=benchmarks/coverage.cfg -m backtesting.test
+      # Exercise the Python broker adapter before reporting combined coverage.
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: VIRTUAL_ENV="$PWD/.venv" uvx --from maturin==1.16.0 maturin develop --uv --manifest-path rust/Cargo.toml
+      - run: uv run --no-sync coverage run --rcfile=benchmarks/coverage.cfg -m unittest backtesting.test.test_native
+      - run: uv run --no-sync coverage combine --rcfile=benchmarks/coverage.cfg
+      - run: uv run --no-sync coverage report --rcfile=benchmarks/coverage.cfg --fail-under=92
 
   build:
     needs: lint
