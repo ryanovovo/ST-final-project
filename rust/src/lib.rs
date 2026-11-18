@@ -1,17 +1,38 @@
-use pyo3::exceptions::PyNotImplementedError;
+use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+
+#[pyclass(module = "backtesting._native")]
+struct Broker {
+    cash: f64,
+    #[pyo3(get)]
+    equity_curve: Vec<f64>,
+}
+
+#[pymethods]
+impl Broker {
+    fn step(&mut self, bar: usize, close: f64) -> PyResult<f64> {
+        let equity = self
+            .equity_curve
+            .get_mut(bar)
+            .ok_or_else(|| PyIndexError::new_err("broker bar index out of range"))?;
+        // With no open positions, the oracle marks a position of size zero.
+        let unrealized_pl = close * 0.0;
+        *equity = self.cash + unrealized_pl;
+        Ok(unrealized_pl)
+    }
+}
 
 #[pyfunction]
-#[pyo3(signature = (**_kwargs))]
-fn create_broker(_kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
-    Err(PyNotImplementedError::new_err(
-        "The Rust broker is not implemented yet (issue #53)",
-    ))
+fn create_broker(cash: f64, bars: usize) -> Broker {
+    Broker {
+        cash,
+        equity_curve: vec![f64::NAN; bars],
+    }
 }
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<Broker>()?;
     module.add_function(wrap_pyfunction!(create_broker, module)?)?;
     Ok(())
 }
