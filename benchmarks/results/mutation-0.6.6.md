@@ -124,7 +124,7 @@ mutmut 的結果無法直接找出「沒有斷言」的測試。存活的 mutant
 
 ## 環境
 
-- 程式碼與 commit `107121a` 相同（`backtesting/` 沒有差異）；補測試後的量測是本機把 #54、#55、#56 合併後的結果
+- 基準量測使用 commit `107121a`。PR rebase 後，量測範圍內的 `_Broker`、`Order`、`Trade`、`Position` 四個類別與該 commit 相同。補測試後的量測是本機把 #54、#55、#56 合併後的結果。
 - Linux 6.18（WSL2），Intel Core i5-13600K（20 執行緒），24 GB 記憶體
 - Python 3.12.14、mutmut 3.8.1、pytest 9.2.0、pandas 3.0.6、numpy 2.5.4、bokeh 3.10.2
 - `--max-children 4`，基準耗時 14 分 29 秒，每個 worker 約 450 MB
