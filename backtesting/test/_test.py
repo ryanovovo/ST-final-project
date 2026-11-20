@@ -1349,6 +1349,137 @@ class TestKnownBugs(TestCase):
         self.assertFalse(cross([3., 2., 3.], 2.))
         self.assertFalse(cross([1., 2., 1.], 2.))
 
+    @staticmethod
+    def _losing_backtest():
+        """A backtest that makes no trades with `n <= 3` and only loses money otherwise."""
+        class Losing(Strategy):
+            n = 1
+
+            def init(self):
+                pass
+
+            def next(self):
+                if self.n > 3 and len(self.data) % 5 == 0:
+                    if self.position:
+                        self.position.close()
+                    else:
+                        self.buy(size=1)
+
+        close = 1000 - np.arange(200.) + np.sin(np.arange(200)) * .5
+        df = pd.DataFrame({'Open': close, 'High': close + 1, 'Low': close - 1, 'Close': close},
+                          index=pd.date_range('2020', periods=200))
+        return Backtest(df, Losing)
+
+    def test_losing_backtest_scores(self):
+        """
+        Preconditions of `test_optimize_sambo_nan_is_not_best`. They are checked
+        here, in a passing test, as a failed assertion in a test marked
+        `expectedFailure` would go unnoticed.
+        """
+        bt = self._losing_backtest()
+        for n in (1, 2, 3):
+            with self.subTest(n=n):
+                stats = bt.run(n=n)
+                self.assertEqual(stats['# Trades'], 0)
+                self.assertTrue(np.isnan(stats['SQN']))
+        for n in range(4, 11):
+            with self.subTest(n=n):
+                stats = bt.run(n=n)
+                self.assertGreater(stats['# Trades'], 0)
+                self.assertLess(stats['SQN'], 0)
+
+    @unittest.expectedFailure
+    def test_optimize_sambo_nan_is_not_best(self):
+        """
+        SAMBO scores a run with no trades (NaN) as 0, so when every trading run
+        scores negative, it returns parameters that never trade. Grid search skips NaN.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = self._losing_backtest()
+        stats = bt.optimize(n=list(range(1, 11)), maximize='SQN',
+                            method='sambo', max_tries=20, random_state=1)
+        self.assertGreater(stats['# Trades'], 0)
+
+    @unittest.expectedFailure
+    def test_optimize_max_tries_one_is_one_run(self):
+        """
+        Integer `max_tries=1` is taken as the fraction 1.0, running the whole grid.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        _, heatmap = bt.optimize(fast=[2, 3], slow=[10, 20],
+                                 max_tries=1, random_state=0, return_heatmap=True)
+        self.assertEqual(len(heatmap), 1)
+
+    @unittest.expectedFailure
+    def test_optimize_max_tries_is_upper_bound(self):
+        """
+        Integer `max_tries` isn't a maximum: each combination is kept with
+        probability `max_tries / grid_size`, so more runs than that can be made.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        # With this seed, 6 of the 16 combinations are kept
+        _, heatmap = bt.optimize(fast=range(2, 10, 2), slow=[2, 5, 7, 9],
+                                 max_tries=5, random_state=0, return_heatmap=True)
+        self.assertLessEqual(len(heatmap), 5)
+
+    @unittest.expectedFailure
+    def test_optimize_max_tries_small_always_runs(self):
+        """
+        With a small `max_tries`, random sampling can keep no combination at all,
+        which raises `ValueError` instead of making at least one run.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        # With this seed, none of the 4 combinations is kept
+        _, heatmap = bt.optimize(fast=[2, 3], slow=[10, 20],
+                                 max_tries=2, random_state=45, return_heatmap=True)
+        self.assertIn(len(heatmap), (1, 2))
+
+    @unittest.expectedFailure
+    def test_optimize_grid_ndarray_values(self):
+        """
+        Grid search takes a `np.ndarray` of parameter values as one unhashable
+        value and raises `TypeError`. SAMBO accepts it.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        _, heatmap = bt.optimize(fast=np.arange(2, 4), slow=[10], return_heatmap=True)
+        self.assertEqual(heatmap.index.tolist(), [(2, 10), (3, 10)])
+
+    @unittest.expectedFailure
+    def test_optimize_grid_series_values(self):
+        """
+        Grid search takes a `pd.Series` of parameter values as one unhashable
+        value and raises `TypeError`. SAMBO accepts it.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        _, heatmap = bt.optimize(fast=pd.Series([2, 3]), slow=[10], return_heatmap=True)
+        self.assertEqual(heatmap.index.tolist(), [(2, 10), (3, 10)])
+
+    @unittest.expectedFailure
+    def test_optimize_grid_maximize_private_stats(self):
+        """
+        Grid search strips `_`-prefixed keys (`_trades` etc.) from the stats it
+        passes to `maximize`, so reading them raises `KeyError`. SAMBO passes them.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        # A single combination, as an error raised while other batches are
+        # still being queued leaks their shared memory until the process exits
+        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                 maximize=lambda stats: len(stats['_trades']))
+        self.assertEqual(heatmap.to_dict(), {(2, 10): len(bt.run(fast=2, slow=10)['_trades'])})
+
 
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
