@@ -26,8 +26,8 @@ from numpy.random import default_rng
 from ._plotting import plot  # noqa: I001
 from ._stats import compute_stats, dummy_stats
 from ._util import (
-    SharedMemoryManager, _as_str, _Indicator, _Data, _batch, _indicator_warmup_nbars,
-    _strategy_indicators, patch, try_, _tqdm,
+    SharedMemoryManager, _as_str, _Indicator, _Data, _batch, _index_to_datetime,
+    _indicator_warmup_nbars, _strategy_indicators, patch, try_, _tqdm,
 )
 
 __pdoc__ = {
@@ -335,7 +335,7 @@ class Position:
         if self.position:
             ...  # we have a position, either long or short
     """
-    def __init__(self, broker: '_Broker'):
+    def __init__(self, broker: Union['_Broker', '_RustBroker']):
         self.__broker = broker
 
     def __bool__(self):
@@ -1108,6 +1108,58 @@ class _Broker:
             trade.sl = sl
 
 
+class _RustBroker:
+    """Expose the Python strategy interface to the native no-order broker."""
+
+    _position_size = 0
+    _position_initial_value = 0
+    orders: Tuple[Order, ...] = ()
+    trades: Tuple[Trade, ...] = ()
+
+    def __init__(self, *, data, cash, spread, commission, margin,
+                 trade_on_close, hedging, exclusive_orders, index):
+        unsupported = [
+            name for name, enabled in (
+                ('spread', spread != 0),
+                ('commission', callable(commission) or isinstance(commission, tuple) or commission != 0),
+                ('margin', margin != 1),
+                ('trade_on_close', trade_on_close),
+                ('hedging', hedging),
+                ('exclusive_orders', exclusive_orders),
+            ) if enabled
+        ]
+        if unsupported:
+            raise NotImplementedError(f"Rust broker does not support: {', '.join(unsupported)}")
+        assert cash > 0, f"cash should be > 0, is {cash}"
+
+        from ._native import create_broker
+
+        self._core = create_broker(cash, len(index))
+        self._data = data
+        self._cash = cash
+        self.closed_trades: List[Trade] = []
+        self.position = Position(self)
+
+    @cached_property
+    def _position_unrealized_pl(self):
+        return self._data._current_value('Close') * self._position_size
+
+    @property
+    def equity(self):
+        return self._cash + self._position_unrealized_pl
+
+    @property
+    def _equity(self):
+        return self._core.equity_curve
+
+    def next(self):
+        self._position_unrealized_pl = self._core.step(
+            len(self._data) - 1, self._data._current_value('Close'))
+
+    def new_order(self, *args, **kwargs):
+        raise NotImplementedError("Rust broker does not support orders")
+
+
 class Backtest:
     """
     Backtest a particular (parameterized) strategy
@@ -1130,6 +1182,12 @@ class Backtest:
     can be used by the strategy (e.g. sentiment info).
     DataFrame index can be either a datetime index (timestamps)
     or a monotonic range index (i.e. a sequence of periods).
+    Datetime strings are parsed. For an index that looks like numeric Unix
+    timestamps, Backtest infers a unit (s, ms, us or ns) if exactly one
+    produces dates from 1990-01-01 through 2262-04-11. If no unit fits,
+    it raises `ValueError`. Some pre-1990 timestamps can match a different
+    unit and be converted to incorrect dates. If you know the unit, convert
+    the index with `pd.to_datetime(..., unit=...)` before passing the data.
 
     `strategy` is a `backtesting.backtesting.Strategy`
     _subclass_ (not an instance).
@@ -1227,15 +1285,8 @@ class Backtest:
         data = data.copy(deep=False)
 
         # Convert index to datetime index
-        if (not isinstance(data.index, pd.DatetimeIndex) and
-            not isinstance(data.index, pd.RangeIndex) and
-            # Numeric index with most large numbers
-            (data.index.is_numeric() and
-             (data.index > pd.Timestamp('1975').timestamp()).mean() > .8)):
-            try:
-                data.index = pd.to_datetime(data.index, infer_datetime_format=True)
-            except ValueError:
-                pass
+        if not isinstance(data.index, (pd.DatetimeIndex, pd.RangeIndex)):
+            data.index = _index_to_datetime(data.index)
 
         if 'Volume' not in data:
             data['Volume'] = np.nan
@@ -1327,11 +1378,9 @@ class Backtest:
         """
         data = _Data(self._data.copy(deep=False))
         if self._engine == 'python':
-            broker: _Broker = self._broker(data=data)
+            broker: Union[_Broker, _RustBroker] = self._broker(data=data)
         else:
-            from importlib import import_module
-            broker = import_module('backtesting._native').create_broker(
-                data=data, **self._broker.keywords)
+            broker = _RustBroker(data=data, **self._broker.keywords)
         strategy: Strategy = self._strategy(broker, data, kwargs)
 
         strategy.init()
