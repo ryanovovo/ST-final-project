@@ -1219,6 +1219,84 @@ class TestUtil(TestCase):
         bt.plot(results=stats, resample='2D', open_browser=False)
 
 
+class TestKnownBugs(TestCase):
+    """
+    Reproductions of known bugs that are deliberately left unfixed, so that
+    the Python engine keeps behaving like upstream v0.6.6.
+
+    Tests marked `expectedFailure` assert the behavior the code should have
+    once fixed. When a bug gets fixed, its test becomes an unexpected success,
+    which fails the test run until the marker is removed.
+    """
+
+    @unittest.expectedFailure
+    def test_indicator_in_list_no_lookahead(self):
+        """
+        Indicators kept in a list aren't revealed bar by bar; `next()` sees future values.
+
+        Should the fix reject such indicators instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/14
+        """
+        future_bars = []
+
+        class S(Strategy):
+            def init(self):
+                self.smas = [self.I(SMA, self.data.Close, 5)]
+
+            def next(self):
+                future_bars.append(len(self.smas[0]) - len(self.data))
+
+        Backtest(GOOG.iloc[:100], S).run()
+        self.assertEqual(set(future_bars), {0})
+
+    @unittest.expectedFailure
+    def test_indicator_in_dict_no_lookahead(self):
+        """
+        Indicators kept in a dict aren't revealed bar by bar; `next()` sees future values.
+
+        Should the fix reject such indicators instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/14
+        """
+        future_bars = []
+
+        class S(Strategy):
+            def init(self):
+                self.smas = {'sma': self.I(SMA, self.data.Close, 5)}
+
+            def next(self):
+                future_bars.append(len(self.smas['sma']) - len(self.data))
+
+        Backtest(GOOG.iloc[:100], S).run()
+        self.assertEqual(set(future_bars), {0})
+
+    @unittest.expectedFailure
+    def test_indicator_in_list_counts_towards_warmup(self):
+        """
+        Indicators kept in a list are ignored when computing the warm-up period.
+
+        https://github.com/ryanovovo/ST-final-project/issues/14
+        """
+        first_bar = {}
+
+        class AsAttribute(Strategy):
+            def init(self):
+                self.sma = self.I(SMA, self.data.Close, 5)
+
+            def next(self):
+                first_bar.setdefault('attribute', len(self.data))
+
+        class InList(Strategy):
+            def init(self):
+                self.smas = [self.I(SMA, self.data.Close, 5)]
+
+            def next(self):
+                first_bar.setdefault('list', len(self.data))
+
+        Backtest(GOOG.iloc[:100], AsAttribute).run()
+        Backtest(GOOG.iloc[:100], InList).run()
+        self.assertEqual(first_bar['list'], first_bar['attribute'])
+
+
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
 
