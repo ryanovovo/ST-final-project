@@ -27,7 +27,7 @@ including the extra broker call on the last bar when finalizing.
 The Rust broker supports positive initial cash with the default trading settings
 (`spread=0`, scalar `commission=0`, `margin=1`, `trade_on_close=False`,
 `hedging=False`, and `exclusive_orders=False`). Other trading settings, including
-tuple and callable commissions, raise `backtesting.UnsupportedRustFeatureError`
+tuple and callable commissions, raise `backtesting.UnsupportedEngineFeatureError`
 when `run()` creates the broker, before the strategy starts. The no-order broker
 also raises this exception when a strategy attempts to place an order.
 The exception subclasses `NotImplementedError` and identifies a feature outside

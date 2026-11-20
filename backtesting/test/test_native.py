@@ -4,7 +4,7 @@ from importlib import import_module
 import numpy as np
 from pandas.testing import assert_frame_equal
 
-from backtesting import Backtest, Strategy, UnsupportedRustFeatureError
+from backtesting import Backtest, Strategy, UnsupportedEngineFeatureError
 from backtesting.test import GOOG
 
 
@@ -50,7 +50,7 @@ class TestNativeBuild(unittest.TestCase):
         )
         for name, value in cases:
             with self.subTest(setting=name, value=value):
-                with self.assertRaisesRegex(UnsupportedRustFeatureError, name):
+                with self.assertRaisesRegex(UnsupportedEngineFeatureError, name):
                     Backtest(GOOG.iloc[:20], MustNotInit, engine='rust', **{name: value}).run()
 
     def test_orders_are_rejected(self):
@@ -58,7 +58,7 @@ class TestNativeBuild(unittest.TestCase):
             def next(self):
                 self.buy()
 
-        with self.assertRaisesRegex(UnsupportedRustFeatureError, 'orders') as caught:
+        with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'orders') as caught:
             Backtest(GOOG.iloc[:20], Buy, engine='rust').run()
         self.assertIsInstance(caught.exception, NotImplementedError)
 

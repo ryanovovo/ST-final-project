@@ -181,12 +181,12 @@ floor(margin_available × leverage × abs(size) / unit_cost)
 - **帳務**：cash、equity、margin、spread、固定或比例手續費（float 與 tuple）、保證金不足時的取消與 `UserWarning`、`trade_on_close`、破產。
 - **物件介面**：保留原本的 `Order`、`Trade`、`Position` 類別，改成以 ID 向核心查詢的包裝物件，`tag` 留在 Python（見 6.3）。
 
-延後與不支援的項目。不支援的設定在建立 broker 時拒絕，不支援的操作在呼叫時拒絕。兩者皆使用第 6.6 節定義的 `UnsupportedRustFeatureError`，供第 7.5 節的差分規則辨識。
+延後與不支援的項目。不支援的設定在建立 broker 時拒絕，不支援的操作在呼叫時拒絕。兩者皆使用第 6.6 節定義的 `UnsupportedEngineFeatureError`，供第 7.5 節的差分規則辨識。
 
 | 項目 | 對應章節 | 處理方式 |
 |---|---|---|
 | 把逐根迴圈移進原生層 | 6.1、6.2 | 延後，依 profiling 結果決定 |
-| callable `commission` | 6.4 | 建立 broker 時拋出 `UnsupportedRustFeatureError` |
+| callable `commission` | 6.4 | 建立 broker 時拋出 `UnsupportedEngineFeatureError` |
 | 零拷貝、釋放 GIL | 6.2 | 延後 |
 | `run()` 之後的結果 pickle | 6.5 | 延後 |
 | 直接存取 broker 私有欄位的策略 | 6.3 | 不支援 |
@@ -226,7 +226,7 @@ floor(margin_available × leverage × abs(size) / unit_cost)
 
 ### 6.4 Commission、警告與 Python 回呼
 
-固定與比例 commission（float 與 tuple）在原生層計算。callable commission 延後，建立 broker 時拋出 `UnsupportedRustFeatureError`。延後的原因是驗證成本：oracle 不只在成交時呼叫一次。獨立訂單先用原始 `order.size` 與未含 spread 的價格算 `unit_cost`，開倉再以實際 size 與含 spread 的價格扣款，平倉先算出場費，再重算進場費供統計；因此比例單可能傳小數 size，空單會傳負值，部分平倉也會重算進場費。要證明等價，必須逐筆比對每次呼叫的順序與參數，只比總額不夠。
+固定與比例 commission（float 與 tuple）在原生層計算。callable commission 延後，建立 broker 時拋出 `UnsupportedEngineFeatureError`。延後的原因是驗證成本：oracle 不只在成交時呼叫一次。獨立訂單先用原始 `order.size` 與未含 spread 的價格算 `unit_cost`，開倉再以實際 size 與含 spread 的價格扣款，平倉先算出場費，再重算進場費供統計；因此比例單可能傳小數 size，空單會傳負值，部分平倉也會重算進場費。要證明等價，必須逐筆比對每次呼叫的順序與參數，只比總額不夠。
 
 原生層要發出 oracle 在 broker 內的三種 `UserWarning`：
 
@@ -265,7 +265,7 @@ module-level Strategy 與可 pickle 的 tag 才能送到 process worker；lambda
 | OHLC 有 `High < Low` 或負價格 | 兩種輸入各自都能完成 noop 回測 | 沿用既有輸入驗證，兩種情境分別以固定 noop 案例驗證 |
 | 以 `size=2.5` 下單 | 一般模式在 `buy()` 拋出 `AssertionError`；`python -O` 下會成交 2 單位 | 一般模式重現 `AssertionError`。已知差異提案（待團隊確認）：`-O` 下由支援下單的原生 broker 在提交時拋出 `ValueError` |
 
-Rust 對明確不支援的設定與操作使用 `backtesting.UnsupportedRustFeatureError`，它繼承 `NotImplementedError`。不支援的設定在 `Backtest.run()` 建立 broker 時拒絕，不支援的操作在呼叫時拒絕。輸入驗證、策略例外與執行錯誤依各自的例外規則處理。各批支援的設定與操作列於 [rust/README.md](../rust/README.md)。
+Rust 對明確不支援的設定與操作使用 `backtesting.UnsupportedEngineFeatureError`，它繼承 `NotImplementedError`。不支援的設定在 `Backtest.run()` 建立 broker 時拒絕，不支援的操作在呼叫時拒絕。輸入驗證、策略例外與執行錯誤依各自的例外規則處理。各批支援的設定與操作列於 [rust/README.md](../rust/README.md)。
 
 離散事件的順序與 bar 要一致，數值誤差依第 7.2 節與 #24 處理；這些驗收尚未在原生實作上執行。
 
@@ -352,7 +352,7 @@ P0、P1、P2 表示測試設計優先程度，不代表目前 Rust 引擎已支�
 
 依 #52 roadmap，保留 Python 的 `Backtest.run` 逐根迴圈，優先以 Rust 替換 broker。將迴圈移入 Rust、callable commission、零拷貝及結果 pickle 屬延後項目。
 
-只有 Rust 端拋出 `UnsupportedRustFeatureError`，且該案例的設定或操作超出當批承諾範圍時，差分框架才記為「未支援」。判定依例外類型與支援範圍，與發生在 broker 建立或策略執行無關。未支援案例另行計數。一般的 `NotImplementedError` 依一般例外規則比較；承諾支援的案例若拋出專用例外，或以不同語意執行，應回報不一致。
+只有 Rust 端拋出 `UnsupportedEngineFeatureError`，且該案例的設定或操作超出當批承諾範圍時，差分框架才記為「未支援」。判定依例外類型與支援範圍，與發生在 broker 建立或策略執行無關。未支援案例另行計數。一般的 `NotImplementedError` 回報為非預期失敗；承諾支援的案例若拋出專用例外，或以不同語意執行，應回報不一致。
 
 #### 7.5.1 #23 定向差分案例
 
