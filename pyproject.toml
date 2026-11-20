@@ -105,8 +105,12 @@ pytest_add_cli_args = ["-p", "no:cacheprovider", "-W", "ignore"]
 # TestDocs reads README.md and doc/, which mutmut does not copy into mutants/.
 # test_MultiBacktest takes over 2 minutes per mutant under mutmut and starts a process pool;
 # the broker code it runs is covered by faster tests.
+# TestKnownBugs holds expected failures of bugs outside the mutated classes. Those can't
+# kill a mutant, and several start a process pool. Leaving the class out also keeps the
+# selection the same as for the baseline in benchmarks/results/mutation-0.6.6.md.
 pytest_add_cli_args_test_selection = [
     "backtesting/test/_test.py",
     "--deselect", "backtesting/test/_test.py::TestDocs",
     "--deselect", "backtesting/test/_test.py::TestLib::test_MultiBacktest",
+    "--deselect", "backtesting/test/_test.py::TestKnownBugs",
 ]
