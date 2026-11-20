@@ -1533,6 +1533,29 @@ class TestKnownBugs(TestCase):
                                  maximize='Equity Final [$]')
         self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
 
+    @unittest.expectedFailure
+    def test_string_indicator_as_attribute(self):
+        """
+        A string-valued indicator assigned to a strategy attribute crashes
+        `run()` with `ValueError: could not convert string to float`.
+
+        Should the fix reject such indicators in `I()` instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/35
+        """
+        data = GOOG.iloc[:100]
+        labels = np.where(data.Close > data.Close.mean(), 'up', 'down')
+        seen = []
+
+        class S(Strategy):
+            def init(self):
+                self.label = self.I(lambda c: np.where(c > c.mean(), 'up', 'down'), self.data.Close)
+
+            def next(self):
+                seen.append(str(self.label[-1]))
+
+        Backtest(data, S).run()
+        self.assertEqual(seen, labels[1:].tolist())
+
 
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
