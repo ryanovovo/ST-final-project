@@ -145,6 +145,37 @@ class TestBacktest(TestCase):
         with self.assertRaises(ValueError):
             Backtest(GOOG.iloc[:0], SmaCross).run()
 
+    def test_data_unsorted_index_is_sorted(self):
+        data = GOOG.iloc[:100]
+        expected = Backtest(data, SmaCross).run(fast=2, slow=5)
+        self.assertEqual(expected['# Trades'], 14)
+
+        reverse = data.iloc[::-1]
+        with self.assertWarnsRegex(UserWarning, 'not sorted in ascending order'):
+            bt = Backtest(reverse, SmaCross)
+        assert_frame_equal(bt._data, data)
+        self.assertTrue(reverse.index.is_monotonic_decreasing)  # Input is left as it was
+
+        stats = bt.run(fast=2, slow=5)
+        self.assertEqual(stats['Start'], data.index[0])
+        self.assertEqual(stats['End'], data.index[-1])
+        assert_frame_equal(stats._trades, expected._trades)
+        assert_frame_equal(stats._equity_curve, expected._equity_curve)
+
+    def test_invalid_argument_types(self):
+        for strategy in ('SmaCross', dict, None):
+            with self.subTest(strategy=strategy), \
+                    self.assertRaisesRegex(TypeError, '`strategy` must be a Strategy sub-type'):
+                Backtest(SHORT_DATA, strategy)
+        for spread in ('0.01', None):
+            with self.subTest(spread=spread), \
+                    self.assertRaisesRegex(TypeError, '`spread` must be a float value'):
+                Backtest(SHORT_DATA, SmaCross, spread=spread)
+        for commission in ('0.002', None):
+            with self.subTest(commission=commission), \
+                    self.assertRaisesRegex(TypeError, '`commission` must be a float percent'):
+                Backtest(SHORT_DATA, SmaCross, commission=commission)
+
     def test_data_non_datetime_index(self):
         # #21: pandas 3 removed Index.is_numeric() and to_datetime(infer_datetime_format=)
         class Noop(Strategy):
@@ -648,6 +679,50 @@ class TestStrategy(TestCase):
         stats = self._Backtest(coroutine).run()
         self.assertListEqual(stats._trades.filter(like='Price').stack().tolist(), [112, 107])
 
+    @staticmethod
+    def _run_indicator(func, **kwargs):
+        class S(Strategy):
+            def init(self):
+                self.I(func, **kwargs)
+
+            def next(self):
+                pass
+
+        return Backtest(SHORT_DATA, S).run()
+
+    def test_indicator_error_is_reraised(self):
+        def failing():
+            raise ZeroDivisionError('boom')
+
+        with self.assertRaisesRegex(RuntimeError, 'Indicator "failing" error') as cm:
+            self._run_indicator(failing)
+        self.assertIsInstance(cm.exception.__cause__, ZeroDivisionError)
+        self.assertEqual(str(cm.exception.__cause__), 'boom')
+
+    def test_indicator_returns_dataframe(self):
+        stats = self._run_indicator(lambda: SHORT_DATA[['High', 'Low']], name=['Upper', 'Lower'])
+        indicator, = stats._strategy._indicators
+        self.assertIsInstance(indicator, _Indicator)
+        self.assertEqual(indicator.name, ['Upper', 'Lower'])
+        # One row per column. Only a frame with as many columns as bars could tell
+        # the DataFrame branch in `Strategy.I` apart from the transposing of
+        # bars-by-columns arrays that follows it
+        np.testing.assert_array_equal(indicator, [SHORT_DATA.High, SHORT_DATA.Low])
+
+    def test_indicator_invalid_return_value(self):
+        n = len(SHORT_DATA)
+        for value, described in ((None, 'shape: , returned value: None)'),
+                                 (1.5, 'shape: (), returned value: 1.5)'),
+                                 (np.arange(n - 1), f'shape: ({n - 1},), returned value: ['),
+                                 (np.arange(n + 1), f'shape: ({n + 1},), returned value: ['),
+                                 (np.zeros((2, n - 1)), f'shape: (2, {n - 1}), returned value: ['),
+                                 (np.zeros((2, 2, n)), f'shape: (2, 2, {n}), returned value: [')):
+            with self.subTest(described=described):
+                with self.assertRaises(ValueError) as cm:
+                    self._run_indicator(lambda: value, name='ind')
+                self.assertIn('Indicators must return', str(cm.exception))
+                self.assertIn(f'(data shape: ({n},); indicator "ind" {described}', str(cm.exception))
+
     def test_autoclose_trades_on_finish(self):
         def coroutine(self):
             yield self.buy()
@@ -1054,6 +1129,54 @@ class TestLib(TestCase):
         res3 = resample_apply('D', lambda df: (df.Close, df.Close), EURUSD)
         self.assertIsInstance(res3, pd.DataFrame)
 
+    def test_resample_apply_agg(self):
+        # Four bars a day. A day's value is known from the first bar of the next day
+        index = pd.date_range('2024-01-01', periods=9, freq='6h')
+        series = pd.Series([2., 5, 1, 3, 6, 8, 4, 7, 9], index=index, name='x')
+        nan = np.nan
+
+        res = resample_apply('D', None, series)
+        np.testing.assert_array_equal(res, [nan] * 4 + [3] * 4 + [7])
+
+        res = resample_apply('D', None, series, agg='max')
+        self.assertEqual(res.name, 'x[D]')
+        self.assertTrue(res.index.equals(index))
+        np.testing.assert_array_equal(res, [nan] * 4 + [5] * 4 + [8])
+
+        res = resample_apply('D', None, pd.DataFrame({'a': series, 'b': series}),
+                             agg={'a': 'max', 'b': 'sum'})
+        assert_frame_equal(res, pd.DataFrame({'a': [nan] * 4 + [5.] * 4 + [8.],
+                                              'b': [nan] * 4 + [11.] * 4 + [25.]}, index=index))
+
+    def test_resample_apply_func_returns_array(self):
+        index = pd.date_range('2024-01-01', periods=9, freq='6h')
+        series = pd.Series([2., 5, 1, 3, 6, 8, 4, 7, 9], index=index, name='x')
+
+        res = resample_apply('D', lambda x: x.values * 2, series)
+        self.assertIsInstance(res, pd.Series)
+        self.assertEqual(res.name, 'x[D]')
+        self.assertTrue(res.index.equals(index))
+        np.testing.assert_array_equal(res, [np.nan] * 4 + [6] * 4 + [14])
+
+        # Neither 1-D nor 2-D. `resample_apply` doesn't check for this; it fails right
+        # after with an incidental AttributeError, which `Strategy.I` reports
+        for value in (1.5, np.zeros((2, 2, 3))):
+            def invalid(series):
+                return value
+
+            class S(Strategy):
+                def init(self):
+                    resample_apply('W', invalid, self.data.Close)
+
+                def next(self):
+                    pass
+
+            with self.subTest(ndim=np.ndim(value)):
+                with self.assertRaisesRegex(RuntimeError,
+                                            r'Indicator "invalid\(C\[W\]\)" error') as cm:
+                    Backtest(GOOG.iloc[:100], S).run()
+                self.assertIsInstance(cm.exception.__cause__, AttributeError)
+
     def test_plot_heatmaps(self):
         bt = Backtest(GOOG, SmaCross)
         stats, heatmap = bt.optimize(fast=range(2, 7, 2),
@@ -1075,6 +1198,23 @@ class TestLib(TestCase):
         self.assertEqual(new_data.shape, GOOG.shape)
         self.assertEqual(list(new_data.columns), list(GOOG.columns))
 
+    def test_random_ohlc_data_missing_columns(self):
+        for column in ('Open', 'High', 'Low', 'Close'):
+            with self.subTest(column=column), \
+                    self.assertRaisesRegex(ValueError, "must be a pandas.DataFrame with columns 'Open'"):
+                next(random_ohlc_data(GOOG.drop(columns=column)))
+
+        # Volume is optional
+        data = GOOG.iloc[:100].drop(columns='Volume')
+        new_data = next(random_ohlc_data(data))
+        self.assertEqual(list(new_data.index), list(data.index))
+        self.assertEqual(list(new_data.columns), ['Open', 'High', 'Low', 'Close'])
+        # The prices are new ones, not just the old ones reordered, and still make valid bars
+        for column in new_data.columns:
+            self.assertFalse(np.array_equal(np.sort(new_data[column]), np.sort(data[column])), column)
+        self.assertTrue((new_data.High >= new_data[['Open', 'Close']].max(axis=1)).all())
+        self.assertTrue((new_data.Low <= new_data[['Open', 'Close']].min(axis=1)).all())
+
     def test_compute_stats(self):
         stats = Backtest(GOOG, SmaCross).run()
         only_long_trades = stats._trades[stats._trades.Size > 0]
@@ -1086,6 +1226,19 @@ class TestLib(TestCase):
         self.assertEqual(long_stats['# Trades'], len(only_long_trades))
         self.assertEqual(stats._strategy, long_stats._strategy)
         assert_frame_equal(long_stats._trades, only_long_trades)
+
+    def test_compute_stats_without_trades(self):
+        data = GOOG.iloc[:100]
+        stats = Backtest(data, SmaCross).run(fast=2, slow=5)
+        self.assertEqual(stats['# Trades'], 14)
+
+        # All trades, so the same statistics
+        same_stats = compute_stats(stats=stats, data=data)
+        pd.testing.assert_series_equal(same_stats.filter(regex='^[^_]'),
+                                       stats.filter(regex='^[^_]'))
+        assert_frame_equal(same_stats._equity_curve, stats._equity_curve)
+        assert_frame_equal(same_stats._trades, stats._trades)
+        self.assertIs(same_stats._strategy, stats._strategy)
 
     def test_SignalStrategy(self):
         class S(SignalStrategy):
@@ -1126,6 +1279,25 @@ class TestLib(TestCase):
         trade = trades.iloc[0]
         self.assertAlmostEqual(trade['EntryPrice'], 236.69)
         self.assertAlmostEqual(stats['_strategy']._indicators[0][trade['EntryBar']], 234.14)
+
+    def test_FractionalBacktest_rescales_only_overlay_indicators(self):
+        data = GOOG.iloc[:100]
+
+        class S(Strategy):
+            def init(self):
+                sma = self.I(SMA, self.data.Close, 10, overlay=True)
+                # A ratio has no unit, so it is the same in fractional units
+                self.I(lambda: self.data.Close / sma, overlay=False)
+
+            def next(self):
+                pass
+
+        stats = FractionalBacktest(data, S, fractional_unit=1 / 100).run()
+        sma, ratio = stats._strategy._indicators
+        expected_sma = SMA(data.Close, 10)
+        self.assertAlmostEqual(expected_sma.iloc[-1], 194.423)
+        np.testing.assert_allclose(sma, expected_sma)
+        np.testing.assert_allclose(ratio, data.Close / expected_sma)
 
     def test_MultiBacktest(self):
         import backtesting
