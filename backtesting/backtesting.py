@@ -1108,6 +1108,10 @@ class _Broker:
             trade.sl = sl
 
 
+class UnsupportedRustFeatureError(NotImplementedError):
+    """The Rust engine explicitly does not support this setting or operation."""
+
+
 class _RustBroker:
     """Expose the Python strategy interface to the native no-order broker."""
 
@@ -1129,7 +1133,7 @@ class _RustBroker:
             ) if enabled
         ]
         if unsupported:
-            raise NotImplementedError(f"Rust broker does not support: {', '.join(unsupported)}")
+            raise UnsupportedRustFeatureError(f"Rust broker does not support: {', '.join(unsupported)}")
         assert cash > 0, f"cash should be > 0, is {cash}"
 
         from ._native import create_broker
@@ -1157,7 +1161,7 @@ class _RustBroker:
             len(self._data) - 1, self._data._current_value('Close'))
 
     def new_order(self, *args, **kwargs):
-        raise NotImplementedError("Rust broker does not support orders")
+        raise UnsupportedRustFeatureError("Rust broker does not support orders")
 
 
 class Backtest:
