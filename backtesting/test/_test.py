@@ -1480,6 +1480,59 @@ class TestKnownBugs(TestCase):
                                  maximize=lambda stats: len(stats['_trades']))
         self.assertEqual(heatmap.to_dict(), {(2, 10): len(bt.run(fast=2, slow=10)['_trades'])})
 
+    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires mp.start_method=fork")
+    @unittest.expectedFailure
+    def test_optimize_lambda_commission(self):
+        """
+        `optimize` pickles the backtest for worker processes, which fails with
+        an obscure pickling error when `commission` is a lambda.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/19
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross, commission=lambda size, price: 1.)
+        # A single combination, as an error raised while other batches are
+        # still being queued leaks their shared memory until the process exits
+        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                 maximize='Equity Final [$]')
+        self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires mp.start_method=fork")
+    @unittest.expectedFailure
+    def test_optimize_local_strategy(self):
+        """
+        `optimize` pickles the backtest for worker processes, which fails with
+        an obscure pickling error when the strategy class is defined locally.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/19
+        """
+        class LocalSmaCross(SmaCross):
+            pass
+
+        bt = Backtest(GOOG.iloc[:100], LocalSmaCross)
+        # A single combination, as an error raised while other batches are
+        # still being queued leaks their shared memory until the process exits
+        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                 maximize='Equity Final [$]')
+        self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
+
+    @unittest.expectedFailure
+    def test_optimize_string_column(self):
+        """
+        `optimize` crashes when data has a string column: on pandas 3 it is
+        `StringDtype`, which has no `.base` to allocate shared memory with.
+
+        https://github.com/ryanovovo/ST-final-project/issues/19
+        """
+        data = GOOG.iloc[:100]
+        # Explicit dtype, as pandas 2 would make it an object column, which works
+        bt = Backtest(data.assign(extra=pd.Series('A', index=data.index, dtype='string')),
+                      SmaCross)
+        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                 maximize='Equity Final [$]')
+        self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
+
 
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
