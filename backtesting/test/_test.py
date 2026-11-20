@@ -1296,6 +1296,59 @@ class TestKnownBugs(TestCase):
         Backtest(GOOG.iloc[:100], InList).run()
         self.assertEqual(first_bar['list'], first_bar['attribute'])
 
+    @unittest.expectedFailure
+    def test_crossover_through_equal_bar(self):
+        """
+        `crossover` misses a cross that passes through a bar where both series are equal.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        self.assertTrue(crossover([1., 2., 3.], 2.))
+        self.assertTrue(crossover([1., 2., 2., 3.], 2.))  # Several equal bars
+
+    @unittest.expectedFailure
+    def test_crossover_below_through_equal_bar(self):
+        """
+        `crossover` misses a series falling below another through a bar where both are equal.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        self.assertTrue(crossover([2., 2., 2.], [3., 2., 1.]))
+        self.assertTrue(crossover([2., 2., 2., 2.], [3., 2., 2., 1.]))  # Several equal bars
+
+    @unittest.expectedFailure
+    def test_cross_through_equal_bar(self):
+        """
+        `cross` misses a cross, in either direction, that passes through a bar
+        where both series are equal.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        self.assertTrue(cross([1., 2., 3.], 2.))
+        self.assertTrue(cross([3., 2., 1.], 2.))
+
+    def test_crossover_touch_and_rebound(self):
+        """
+        Touching the other series is not a cross, neither on the touching bar
+        nor after rebounding. Counter-examples to guard a future fix against
+        simply relaxing either comparison to `<=` or `>=`.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        # Touching, on the latest bar
+        self.assertFalse(crossover([1., 2.], 2.))
+        self.assertFalse(crossover(2., [3., 2.]))
+        self.assertFalse(crossover([2., 2.], [3., 2.]))
+        self.assertFalse(cross([1., 2.], 2.))
+        self.assertFalse(cross([3., 2.], 2.))
+        # Touching and rebounding
+        self.assertFalse(crossover([3., 2., 3.], 2.))
+        self.assertFalse(crossover(2., [3., 2., 3.]))
+        self.assertFalse(crossover([1., 2., 1.], 2.))
+        self.assertFalse(crossover(2., [1., 2., 1.]))
+        self.assertFalse(cross([3., 2., 3.], 2.))
+        self.assertFalse(cross([1., 2., 1.], 2.))
+
 
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
