@@ -97,7 +97,17 @@ class TestBacktest(TestCase):
 
     def test_run(self):
         bt = Backtest(EURUSD, SmaCross)
-        bt.run()
+        stats = bt.run()
+        trades = stats._trades
+
+        self.assertEqual(stats['# Trades'], 167)
+        self.assertAlmostEqual(stats['Equity Final [$]'], 9788.19, places=2)
+        # Without commissions, the equity change is exactly the sum of trade PnL
+        self.assertAlmostEqual(stats['Equity Final [$]'] - 10_000, trades.PnL.sum(), places=6)
+        # SmaCross always reverses: directions alternate, and each trade enters
+        # on the bar where the previous one exits
+        self.assertTrue((np.sign(trades.Size).diff().iloc[1:].abs() == 2).all())
+        self.assertListEqual(trades.EntryBar.iloc[1:].tolist(), trades.ExitBar.iloc[:-1].tolist())
 
     def test_run_invalid_param(self):
         bt = Backtest(GOOG, SmaCross)
@@ -307,9 +317,25 @@ class TestBacktest(TestCase):
         self.assertEqual(stats['# Trades'], 132)
 
     def test_broker_params(self):
-        bt = Backtest(GOOG.iloc[:100], SmaCross,
-                      cash=1000, spread=.01, margin=.1, trade_on_close=True)
-        bt.run()
+        cash, spread, margin = 1000, .01, .1
+        data = GOOG.iloc[:100]
+        bt = Backtest(data, SmaCross,
+                      cash=cash, spread=spread, margin=margin, trade_on_close=True)
+        stats = bt.run()
+        trades = stats._trades
+
+        self.assertListEqual(trades.Size.tolist(), [-56, 31])
+        self.assertAlmostEqual(stats['Equity Final [$]'], 800.64, places=2)
+        for trade in trades.itertuples():
+            # trade_on_close fills at the close of the signal bar; spread is charged against the trade
+            self.assertAlmostEqual(trade.EntryPrice,
+                                   data.Close.iloc[trade.EntryBar] * (1 + np.sign(trade.Size) * spread))
+        # Trades are closed at the unadjusted price
+        self.assertAlmostEqual(trades.ExitPrice.iloc[0], data.Close.iloc[trades.ExitBar.iloc[0]])
+        # margin=.1 allows a position worth more than the cash, up to 10x
+        position_value = abs(trades.Size.iloc[0]) * trades.EntryPrice.iloc[0]
+        self.assertGreater(position_value, cash)
+        self.assertLessEqual(position_value, cash / margin)
 
     def test_absolute_size_order_warns_on_insufficient_margin(self):
         class S(Strategy):
@@ -539,7 +565,26 @@ class TestBacktest(TestCase):
                     self.position.close(portion=.5)
 
         bt = Backtest(GOOG, SmaCross, spread=.002)
-        bt.run()
+        stats = bt.run()
+        trades = stats._trades.sort_values('ExitBar')
+
+        # Each close(.5) closes round(remaining * .5) units, at least one: 10 -> 5, 2, 2, 1
+        remaining, expected = 10, []
+        while remaining:
+            expected.append(max(1, round(remaining * .5)))
+            remaining -= expected[-1]
+        self.assertListEqual(expected, [5, 2, 2, 1])
+
+        self.assertEqual(stats['# Trades'], 47)
+        for entry_bar, group in trades.groupby('EntryBar'):
+            sizes = group.Size.tolist()
+            self.assertEqual(sum(sizes), 10, 'every unit is closed exactly once')
+            if group.ExitBar.iloc[-1] < len(GOOG) - 1:
+                self.assertListEqual(sizes, expected)
+            else:  # finalize_trades closes whatever remains at the end
+                self.assertListEqual(sizes[:-1], expected[:len(sizes) - 1])
+            # Every partial close keeps the original entry price, including the spread
+            np.testing.assert_allclose(group.EntryPrice, GOOG.Open.iloc[entry_bar] * 1.002)
 
     def test_close_orders_from_last_strategy_iteration(self):
         class S(_S):
