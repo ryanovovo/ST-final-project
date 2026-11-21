@@ -1480,7 +1480,7 @@ class TestKnownBugs(TestCase):
                                  maximize=lambda stats: len(stats['_trades']))
         self.assertEqual(heatmap.to_dict(), {(2, 10): len(bt.run(fast=2, slow=10)['_trades'])})
 
-    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires mp.start_method=fork")
+    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires the fork start method")
     @unittest.expectedFailure
     def test_optimize_lambda_commission(self):
         """
@@ -1490,14 +1490,18 @@ class TestKnownBugs(TestCase):
         Should the fix raise a clear error instead, assert that error here.
         https://github.com/ryanovovo/ST-final-project/issues/19
         """
+        import backtesting
         bt = Backtest(GOOG.iloc[:100], SmaCross, commission=lambda size, price: 1.)
+        # Fork explicitly, as `backtesting.Pool` falls back to threads, which
+        # don't pickle, if the process already set another start method.
         # A single combination, as an error raised while other batches are
         # still being queued leaks their shared memory until the process exits
-        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
-                                 maximize='Equity Final [$]')
+        with patch(backtesting, 'Pool', mp.get_context('fork').Pool):
+            _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                     maximize='Equity Final [$]')
         self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
 
-    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires mp.start_method=fork")
+    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires the fork start method")
     @unittest.expectedFailure
     def test_optimize_local_strategy(self):
         """
@@ -1510,11 +1514,15 @@ class TestKnownBugs(TestCase):
         class LocalSmaCross(SmaCross):
             pass
 
+        import backtesting
         bt = Backtest(GOOG.iloc[:100], LocalSmaCross)
+        # Fork explicitly, as `backtesting.Pool` falls back to threads, which
+        # don't pickle, if the process already set another start method.
         # A single combination, as an error raised while other batches are
         # still being queued leaks their shared memory until the process exits
-        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
-                                 maximize='Equity Final [$]')
+        with patch(backtesting, 'Pool', mp.get_context('fork').Pool):
+            _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                     maximize='Equity Final [$]')
         self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
 
     @unittest.expectedFailure
