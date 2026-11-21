@@ -667,6 +667,101 @@ class TestStrategy(TestCase):
         stats = self._Backtest(coroutine).run()
         self.assertEqual(list(stats._trades.Tag), [1, 1, 2])
 
+    def test_short_order_requires_tp_below_price_below_sl(self):
+        # Coverage gap 793->794 (#29): only the long-side check was tested
+        def run(**multipliers):
+            def coroutine(self):
+                close = self.data.Close[-1]
+                yield self.sell(size=1, **{k: close * v for k, v in multipliers.items()})
+
+            return self._Backtest(coroutine).run()
+
+        for multipliers in (dict(sl=.9), dict(tp=1.1),
+                            dict(sl=1), dict(tp=1),  # Boundary: price must be strictly between
+                            dict(limit=1.2, sl=1.1), dict(limit=.8, tp=.9)):
+            with self.subTest(**multipliers), \
+                    self.assertRaisesRegex(ValueError, 'Short orders require'):
+                run(**multipliers)
+
+        stats = run(tp=.9, sl=1.1)
+        close = SHORT_DATA.Close.iloc[1]  # Close seen by the first next() call
+        self.assertEqual(stats._trades.Size.iloc[0], -1)
+        self.assertAlmostEqual(stats._trades.SL.iloc[0], close * 1.1)
+        self.assertAlmostEqual(stats._trades.TP.iloc[0], close * .9)
+
+    def test_exclusive_orders_cancel_pending_orders_but_keep_contingent_ones(self):
+        # Coverage gaps 804->805, 805->804, 805->806 (#29)
+        def coroutine(self):
+            close = self.data.Close[-1]
+            yield self.buy(size=1, sl=close * .5, tp=close * 2)
+
+            trade = self.trades[0]
+            sl_order, tp_order = trade._sl_order, trade._tp_order
+            pending = self.buy(size=1, limit=close * .5)
+            assert pending in self.orders
+            new = self.sell(size=1, limit=close * 2)
+
+            assert pending not in self.orders, 'pending non-contingent order must be canceled'
+            assert sl_order in self.orders and tp_order in self.orders
+            assert trade.sl == close * .5 and trade.tp == close * 2
+            assert self.orders[-1] is new
+            yield
+
+            # The trade is closed at market; its SL/TP orders are canceled along with it
+            assert not self.trades and len(self.closed_trades) == 1
+            assert self.orders == (new,)
+
+        stats = self._Backtest(coroutine, exclusive_orders=True).run()
+        self.assertEqual(stats['# Trades'], 1)
+        self.assertEqual(stats._trades.EntryPrice.iloc[0], SHORT_DATA.Open.iloc[2])
+        self.assertEqual(stats._trades.ExitPrice.iloc[0], SHORT_DATA.Open.iloc[3])
+
+    def test_relative_size_order_canceled_when_not_enough_for_one_unit(self):
+        # Coverage gap 972->973 (#29); boundary between one unit and none
+        cash = 10_000
+        fill_price = SHORT_DATA.Open.iloc[2]  # An order from the first next() fills at the next open
+
+        def run(size):
+            def coroutine(self):
+                order = self.buy(size=size)
+                yield
+                assert order not in self.orders, 'order must be filled or canceled, not left pending'
+
+            return self._Backtest(coroutine, cash=cash).run()
+
+        stats = run(fill_price / cash * 1.001)
+        self.assertEqual(stats['# Trades'], 1)
+        self.assertEqual(stats._trades.Size.iloc[0], 1)
+
+        with self.assertWarnsRegex(UserWarning, 'relative-sized order due to insufficient margin'):
+            stats = run(fill_price / cash * .999)
+        self.assertEqual(stats['# Trades'], 0)
+        self.assertEqual(stats['Equity Final [$]'], cash)
+
+    def test_setting_trade_sl_tp_to_none_cancels_contingent_orders(self):
+        # Coverage gap 720->exit (#29)
+        sl = SHORT_DATA.Close.iloc[1] * .99
+        self.assertLess(SHORT_DATA.Low.iloc[3], sl, 'SL would trigger on bar 3 unless canceled')
+
+        def coroutine(self):
+            close = self.data.Close[-1]
+            yield self.buy(size=1, sl=close * .99, tp=close * 2)
+
+            trade = self.trades[0]
+            sl_order, tp_order = trade._sl_order, trade._tp_order
+            trade.sl = None
+            assert trade.sl is None and sl_order not in self.orders
+            assert self.orders == (tp_order,), 'no replacement order may be created'
+            trade.tp = None
+            assert trade.tp is None and not self.orders
+            yield
+
+            assert self.trades == (trade,) and not self.closed_trades
+
+        stats = self._Backtest(coroutine).run()
+        self.assertEqual(stats['# Trades'], 1)
+        self.assertEqual(stats._trades.ExitBar.iloc[0], len(SHORT_DATA) - 1)
+
 
 class TestOptimize(TestCase):
     def test_optimize(self):
