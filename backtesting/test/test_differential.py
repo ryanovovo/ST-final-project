@@ -10,7 +10,7 @@ import os
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
-
+from typing import Optional
 import numpy as np
 import pandas as pd
 import pytest
@@ -105,9 +105,9 @@ def compare_values(expected, actual, path="result"):
 @dataclass
 class Outcome:
     result: object = None
-    error: Exception = None
+    error: Optional[Exception] = None
     warning_categories: tuple = ()
-    error_stage: str = None
+    error_stage: Optional[str] = None
 
 
 def run_engine(data, strategy, options=None, *, engine="python"):
@@ -227,7 +227,7 @@ class BracketBuy(Strategy):
     def next(self):
         if len(self.data) == 3:
             price = self.data.Close[-1]
-            self.buy(size=1, sl=price * 0.8, tp=price * 1.2)
+            self.buy(size=1, sl=price - 3, tp=price + 3)
 
 
 class StopLimitBuy(Strategy):
@@ -259,13 +259,14 @@ def ohlc_data(draw):
     n = draw(st.integers(min_value=8, max_value=20))
     start = draw(st.integers(min_value=70, max_value=130))
     movements = draw(st.lists(st.integers(-3, 3), min_size=n, max_size=n))
+    gaps = draw(st.lists(st.integers(-5, 5), min_size=n, max_size=n))
     upper = draw(st.lists(st.integers(0, 3), min_size=n, max_size=n))
     lower = draw(st.lists(st.integers(0, 3), min_size=n, max_size=n))
 
     rows = []
     last = float(start)
-    for delta, above, below in zip(movements, upper, lower):
-        opening = last
+    for delta, gap, above, below in zip(movements, gaps, upper, lower):
+        opening = last + gap
         closing = opening + delta
         high = max(opening, closing) + above
         low = min(opening, closing) - below
@@ -376,3 +377,92 @@ def test_hypothesis_shrinks_actual_mismatch(tmp_path):
                           altered_equity(run_python(minimal, NoOp)),
                           data=minimal, scenario="shrunk-NoOp", artifact_dir=tmp_path)
     assert len(pd.read_csv(tmp_path / "failing_ohlc.csv")) == 8
+
+
+@given(data=ohlc_data())
+@settings(max_examples=25, deadline=None)
+def test_ohlc_generator_invariants(data):
+    assert (data["High"] >= data[["Open", "Close"]].max(axis=1)).all()
+    assert (data["Low"] <= data[["Open", "Close"]].min(axis=1)).all()
+    assert (data["Low"] > 0).all()
+    assert isinstance(data.index, pd.DatetimeIndex)
+    assert data.index.is_unique
+
+
+def test_ohlc_generator_can_produce_gaps():
+    def has_both_gap_directions(data):
+        gaps = (
+            data["Open"].iloc[1:].to_numpy()
+            - data["Close"].iloc[:-1].to_numpy()
+        )
+        return (gaps > 0).any() and (gaps < 0).any()
+
+    example = find(
+        ohlc_data(),
+        has_both_gap_directions,
+        settings=settings(max_examples=200, deadline=None),
+    )
+
+    assert has_both_gap_directions(example)
+
+
+@pytest.mark.parametrize(
+    "scenario, exit_price",
+    [("SL", 95.0), ("TP", 105.0)],
+)
+def test_bracket_order_exits_at_expected_price(scenario, exit_price):
+    """Verify both SL and TP really close a trade before finalization."""
+    closes = [100., 100., 100., 100.,
+              exit_price, exit_price, exit_price, exit_price]
+
+    data = pd.DataFrame(
+        {
+            "Open": closes,
+            "High": [price + 1 for price in closes],
+            "Low": [price - 1 for price in closes],
+            "Close": closes,
+        },
+        index=pd.date_range("2024-01-01", periods=8),
+    )
+
+    outcome = run_python(
+        data,
+        BracketBuy,
+        {"cash": 10000, "finalize_trades": True},
+    )
+
+    assert outcome.error is None, repr(outcome.error)
+
+    trades = outcome.result["_trades"]
+    assert len(trades) == 1
+
+    trade = trades.iloc[0]
+    assert trade["Size"] == 1
+    assert trade["EntryBar"] == 3
+    assert trade["EntryPrice"] == 100.0
+    assert trade["ExitBar"] == 4
+    assert trade["ExitPrice"] == exit_price
+    assert trade["ExitBar"] < len(data) - 1
+
+
+def test_python_matches_rust_noop():
+    """Check the real Python/Rust adapter with a supported no-order case."""
+    pytest.importorskip("backtesting._native")
+
+    data = pd.DataFrame(
+        {
+            "Open": [100., 101., 102., 103., 104.],
+            "High": [101., 102., 103., 104., 105.],
+            "Low": [99., 100., 101., 102., 103.],
+            "Close": [100., 101., 102., 103., 104.],
+        },
+        index=pd.date_range("2024-01-01", periods=5),
+    )
+
+    reference = run_python(data, NoOp)
+    actual = run_engine(data, NoOp, engine="rust")
+
+    assert reference.error is None, repr(reference.error)
+    assert actual.error is None, repr(actual.error)
+
+    assert_equivalent(reference, actual, data=data, scenario="RustNoOp")
