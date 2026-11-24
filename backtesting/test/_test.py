@@ -146,6 +146,23 @@ class TestIssue23Oracle(TestCase):
         with self.assertRaises(AssertionError):
             _Backtest(self.data.iloc[:9], _StaleReferenceStrategy).run(operation='tp')
 
+    def test_set_tp_after_trade_closes_waits_until_later_matching_bar(self):
+        data = self.data.copy()
+        # The stale TP is queued on bar 8. Bars 9-11 do not touch 110;
+        # only bar 12 reaches it, so the assertion must come from that step.
+        data.iloc[11] = [109., 110., 108., 109.]
+        for bars in (8, 9, 10, 11):
+            with self.subTest(bars=bars):
+                result = _Backtest(data.iloc[:bars], _StaleReferenceStrategy).run(
+                    operation='tp', tp_price=110.)
+                strategy = result['_strategy']
+                self.assertEqual(result['# Trades'], 1)
+                self.assertEqual(len(strategy.orders), 1)
+                self.assertEqual(strategy.orders[0].limit, 110.)
+                self.assertIs(strategy.orders[0].parent_trade, strategy.closed_trades[0])
+        with self.assertRaises(AssertionError):
+            _Backtest(data.iloc[:12], _StaleReferenceStrategy).run(operation='tp', tp_price=110.)
+
     def test_set_tp_after_trade_closes_stays_pending_when_unmatched(self):
         result = Backtest(self.data, _StaleReferenceStrategy).run(operation='tp', tp_price=110.)
         self.assertEqual(result['# Trades'], 1)
@@ -171,7 +188,7 @@ class TestIssue23Oracle(TestCase):
         with self.assertRaisesRegex(AssertionError, 'size must be'):
             Backtest(SHORT_DATA, _FractionalUnitSizeStrategy).run()
 
-    def test_fractional_unit_size_truncated_under_optimization(self):
+    def test_fractional_unit_size_truncated_with_assertions_disabled(self):
         script = (
             'from backtesting.test._test import Backtest, SHORT_DATA, _FractionalUnitSizeStrategy\n'
             'result = Backtest(SHORT_DATA, _FractionalUnitSizeStrategy).run()\n'

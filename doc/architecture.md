@@ -263,7 +263,9 @@ module-level Strategy 與可 pickle 的 tag 才能送到 process worker；lambda
 | 對已被 SL 平倉的 trade 再設 `.sl` | setter 當下拋出 `ValueError` | 重現例外類型和發生時機 |
 | 對已平倉的 trade 設 `.tp` | setter 將 TP 排入佇列。首次碰到限價的 bar 會在撮合時拋出 `AssertionError`；一直未碰價時回測可結束，TP 仍在佇列 | 重現兩種結果，含例外類型及發生的 bar |
 | OHLC 有 `High < Low` 或負價格 | 兩種輸入各自都能完成 noop 回測 | 沿用既有輸入驗證，兩種情境分別以固定 noop 案例驗證 |
-| 以 `size=2.5` 下單 | 一般模式在 `buy()` 拋出 `AssertionError`；`python -O` 下會成交 2 單位 | 一般模式重現 `AssertionError`。已知差異提案（待團隊確認）：`-O` 下由支援下單的原生 broker 在提交時拋出 `ValueError` |
+| 以 `size=2.5` 下單 | 一般模式在 `buy()` 拋出 `AssertionError`；`python -O` 下會成交 2 單位 | 一般模式沿用 Python `Strategy.buy()` 的 `assert`，兩個引擎都會在進入 broker 前拋出 `AssertionError`，Rust 不另做這項驗證。已知差異：`-O` 下由支援下單的原生 broker 在提交時拋出 `ValueError` |
+
+決策與審查狀態（2026-11-24）：#23 負責人採用上表的相容性規則。失效參照與異常 OHLC 沿用 v0.6.6；`python -O` 下非整數單位由 Rust 在提交時拋出 `ValueError`，列為明確的已知差異，Python oracle 不變。依據是 PR #62 的 11/20 相容性建議及 11/23 approve review。專用例外已於 #23 記錄，並通知 #24、#40。這是負責人的決策，更新後仍需 reviewer 複審；不代表 @yangerder 已對 `-O` 差異作出最終核准。
 
 Rust 對明確不支援的設定與操作使用 `backtesting.UnsupportedEngineFeatureError`，它繼承 `NotImplementedError`。不支援的設定在 `Backtest.run()` 建立 broker 時拒絕，不支援的操作在呼叫時拒絕。輸入驗證、策略例外與執行錯誤依各自的例外規則處理。各批支援的設定與操作列於 [rust/README.md](../rust/README.md)。
 
@@ -358,9 +360,9 @@ P0、P1、P2 表示測試設計優先程度，不代表目前 Rust 引擎已支�
 
 Python 基準測試在 `backtesting/test/_test.py` 的 `TestIssue23Oracle`。可用 `uv run python -m unittest backtesting.test._test.TestIssue23Oracle` 執行。#24 記錄比對規則，#40 提供例外分類與測試介面，#47 沿用相同的固定輸入與策略驗證雙引擎結果。
 
-- 已成交的 order 呼叫 `cancel()`，以及已停損的 trade 設 `.sl`，比對例外類型和發生的 bar。`.tp` 案例應涵蓋碰價時在撮合階段拋出例外，以及未碰價時回測結束且仍留有 TP 訂單。測試使用的策略在第 8 根 bar 設 `.tp`；碰價案例在第 9 根 bar 拋出例外。
+- 已成交的 order 呼叫 `cancel()`，以及已停損的 trade 設 `.sl`，比對例外類型和發生的 bar。`.tp` 案例應涵蓋碰價時在撮合階段拋出例外，以及未碰價時回測結束且仍留有 TP 訂單。測試使用的策略在第 8 根 bar 設 `.tp`；立即碰價案例在第 9 根 bar 拋出例外；延後碰價案例在第 9～11 根仍保留 TP，首次碰價的第 12 根才拋出例外。
 - `High < Low` 和負價格各用一份固定行情執行 noop，檢查回測能完成且成交數為 0。兩種情境都由定向案例提供，沿用第 7.4 節的一般 OHLC 產生條件。
-- `size=2.5` 分別用一般模式與 `python -O` 執行，觀察下單時的例外類型或成交單位數。若確認採用第 6.6 節的已知差異提案，差分測試應檢查 Python 成交 2 單位、Rust 下單當下拋出 `ValueError`，並將此結果記為已知差異。
+- `size=2.5` 分別用一般模式與 `python -O` 執行，觀察下單時的例外類型或成交單位數。依第 6.6 節的已知差異決策，差分測試應檢查 Python 成交 2 單位、Rust 下單當下拋出 `ValueError`，並將此結果記為已知差異。支援下單後，可在 `test_native` 直接呼叫 broker 的 `new_order(2.5)` 驗證提交時的 `ValueError`，不需讓一般 Hypothesis 案例使用 `-O`；Python 的 `-O` 子程序仍保留為 oracle 基準測試。
 
 ### 7.6 驗收與紀錄
 
