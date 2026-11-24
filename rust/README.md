@@ -108,3 +108,10 @@ the issue report. For CI, a separate Linux job can cache the pinned cargo-fuzz
 installation and Cargo build artifacts, then run the same target for 15–30
 seconds. Set a job timeout to include the first tool installation and build.
 Keep the longer run available for local or scheduled checks.
+
+The first Linux AddressSanitizer run used seed 4242 and a 60-second time
+budget. It completed 124,262 inputs in 61 seconds with no sanitizer
+findings or assertion failures. On this host, installing cargo-fuzz took
+about 35 seconds and the first instrumented build took about 41 seconds.
+A warm rebuild took about 2 seconds. These measurements support a separate,
+cached Linux CI job with a 15–30 second execution budget.
