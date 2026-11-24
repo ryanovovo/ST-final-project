@@ -1633,6 +1633,352 @@ class TestUtil(TestCase):
         bt.plot(results=stats, resample='2D', open_browser=False)
 
 
+class TestKnownBugs(TestCase):
+    """
+    Reproductions of known bugs that are deliberately left unfixed, so that
+    the Python engine keeps behaving like upstream v0.6.6.
+
+    Tests marked `expectedFailure` assert the behavior the code should have
+    once fixed. When a bug gets fixed, its test becomes an unexpected success,
+    which fails the test run until the marker is removed.
+    """
+
+    @unittest.expectedFailure
+    def test_indicator_in_list_no_lookahead(self):
+        """
+        Indicators kept in a list aren't revealed bar by bar; `next()` sees future values.
+
+        Should the fix reject such indicators instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/14
+        """
+        future_bars = []
+
+        class S(Strategy):
+            def init(self):
+                self.smas = [self.I(SMA, self.data.Close, 5)]
+
+            def next(self):
+                future_bars.append(len(self.smas[0]) - len(self.data))
+
+        Backtest(GOOG.iloc[:100], S).run()
+        self.assertEqual(set(future_bars), {0})
+
+    @unittest.expectedFailure
+    def test_indicator_in_dict_no_lookahead(self):
+        """
+        Indicators kept in a dict aren't revealed bar by bar; `next()` sees future values.
+
+        Should the fix reject such indicators instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/14
+        """
+        future_bars = []
+
+        class S(Strategy):
+            def init(self):
+                self.smas = {'sma': self.I(SMA, self.data.Close, 5)}
+
+            def next(self):
+                future_bars.append(len(self.smas['sma']) - len(self.data))
+
+        Backtest(GOOG.iloc[:100], S).run()
+        self.assertEqual(set(future_bars), {0})
+
+    @unittest.expectedFailure
+    def test_indicator_in_list_counts_towards_warmup(self):
+        """
+        Indicators kept in a list are ignored when computing the warm-up period.
+
+        https://github.com/ryanovovo/ST-final-project/issues/14
+        """
+        first_bar = {}
+
+        class AsAttribute(Strategy):
+            def init(self):
+                self.sma = self.I(SMA, self.data.Close, 5)
+
+            def next(self):
+                first_bar.setdefault('attribute', len(self.data))
+
+        class InList(Strategy):
+            def init(self):
+                self.smas = [self.I(SMA, self.data.Close, 5)]
+
+            def next(self):
+                first_bar.setdefault('list', len(self.data))
+
+        Backtest(GOOG.iloc[:100], AsAttribute).run()
+        Backtest(GOOG.iloc[:100], InList).run()
+        self.assertEqual(first_bar['list'], first_bar['attribute'])
+
+    @unittest.expectedFailure
+    def test_crossover_through_equal_bar(self):
+        """
+        `crossover` misses a cross that passes through a bar where both series are equal.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        self.assertTrue(crossover([1., 2., 3.], 2.))
+        self.assertTrue(crossover([1., 2., 2., 3.], 2.))  # Several equal bars
+
+    @unittest.expectedFailure
+    def test_crossover_below_through_equal_bar(self):
+        """
+        `crossover` misses a series falling below another through a bar where both are equal.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        self.assertTrue(crossover([2., 2., 2.], [3., 2., 1.]))
+        self.assertTrue(crossover([2., 2., 2., 2.], [3., 2., 2., 1.]))  # Several equal bars
+
+    @unittest.expectedFailure
+    def test_cross_through_equal_bar(self):
+        """
+        `cross` misses a cross, in either direction, that passes through a bar
+        where both series are equal.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        self.assertTrue(cross([1., 2., 3.], 2.))
+        self.assertTrue(cross([3., 2., 1.], 2.))
+
+    def test_crossover_touch_and_rebound(self):
+        """
+        Touching the other series is not a cross, neither on the touching bar
+        nor after rebounding. Counter-examples to guard a future fix against
+        simply relaxing either comparison to `<=` or `>=`.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        # Touching, on the latest bar
+        self.assertFalse(crossover([1., 2.], 2.))
+        self.assertFalse(crossover(2., [3., 2.]))
+        self.assertFalse(crossover([2., 2.], [3., 2.]))
+        self.assertFalse(cross([1., 2.], 2.))
+        self.assertFalse(cross([3., 2.], 2.))
+        # Touching and rebounding
+        self.assertFalse(crossover([3., 2., 3.], 2.))
+        self.assertFalse(crossover(2., [3., 2., 3.]))
+        self.assertFalse(crossover([1., 2., 1.], 2.))
+        self.assertFalse(crossover(2., [1., 2., 1.]))
+        self.assertFalse(cross([3., 2., 3.], 2.))
+        self.assertFalse(cross([1., 2., 1.], 2.))
+
+    @staticmethod
+    def _losing_backtest():
+        """A backtest that makes no trades with `n <= 3` and only loses money otherwise."""
+        class Losing(Strategy):
+            n = 1
+
+            def init(self):
+                pass
+
+            def next(self):
+                if self.n > 3 and len(self.data) % 5 == 0:
+                    if self.position:
+                        self.position.close()
+                    else:
+                        self.buy(size=1)
+
+        close = 1000 - np.arange(200.) + np.sin(np.arange(200)) * .5
+        df = pd.DataFrame({'Open': close, 'High': close + 1, 'Low': close - 1, 'Close': close},
+                          index=pd.date_range('2020', periods=200))
+        return Backtest(df, Losing)
+
+    def test_losing_backtest_scores(self):
+        """
+        Preconditions of `test_optimize_sambo_nan_is_not_best`. They are checked
+        here, in a passing test, as a failed assertion in a test marked
+        `expectedFailure` would go unnoticed.
+        """
+        bt = self._losing_backtest()
+        for n in (1, 2, 3):
+            with self.subTest(n=n):
+                stats = bt.run(n=n)
+                self.assertEqual(stats['# Trades'], 0)
+                self.assertTrue(np.isnan(stats['SQN']))
+        for n in range(4, 11):
+            with self.subTest(n=n):
+                stats = bt.run(n=n)
+                self.assertGreater(stats['# Trades'], 0)
+                self.assertLess(stats['SQN'], 0)
+
+    @unittest.expectedFailure
+    def test_optimize_sambo_nan_is_not_best(self):
+        """
+        SAMBO scores a run with no trades (NaN) as 0, so when every trading run
+        scores negative, it returns parameters that never trade. Grid search skips NaN.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = self._losing_backtest()
+        stats = bt.optimize(n=list(range(1, 11)), maximize='SQN',
+                            method='sambo', max_tries=20, random_state=1)
+        self.assertGreater(stats['# Trades'], 0)
+
+    @unittest.expectedFailure
+    def test_optimize_max_tries_one_is_one_run(self):
+        """
+        Integer `max_tries=1` is taken as the fraction 1.0, running the whole grid.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        _, heatmap = bt.optimize(fast=[2, 3], slow=[10, 20],
+                                 max_tries=1, random_state=0, return_heatmap=True)
+        self.assertEqual(len(heatmap), 1)
+
+    @unittest.expectedFailure
+    def test_optimize_max_tries_is_upper_bound(self):
+        """
+        Integer `max_tries` isn't a maximum: each combination is kept with
+        probability `max_tries / grid_size`, so more runs than that can be made.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        # With this seed, 6 of the 16 combinations are kept
+        _, heatmap = bt.optimize(fast=range(2, 10, 2), slow=[2, 5, 7, 9],
+                                 max_tries=5, random_state=0, return_heatmap=True)
+        self.assertLessEqual(len(heatmap), 5)
+
+    @unittest.expectedFailure
+    def test_optimize_max_tries_small_always_runs(self):
+        """
+        With a small `max_tries`, random sampling can keep no combination at all,
+        which raises `ValueError` instead of making at least one run.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        # With this seed, none of the 4 combinations is kept
+        _, heatmap = bt.optimize(fast=[2, 3], slow=[10, 20],
+                                 max_tries=2, random_state=45, return_heatmap=True)
+        self.assertIn(len(heatmap), (1, 2))
+
+    @unittest.expectedFailure
+    def test_optimize_grid_ndarray_values(self):
+        """
+        Grid search takes a `np.ndarray` of parameter values as one unhashable
+        value and raises `TypeError`. SAMBO accepts it.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        _, heatmap = bt.optimize(fast=np.arange(2, 4), slow=[10], return_heatmap=True)
+        self.assertEqual(heatmap.index.tolist(), [(2, 10), (3, 10)])
+
+    @unittest.expectedFailure
+    def test_optimize_grid_series_values(self):
+        """
+        Grid search takes a `pd.Series` of parameter values as one unhashable
+        value and raises `TypeError`. SAMBO accepts it.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        _, heatmap = bt.optimize(fast=pd.Series([2, 3]), slow=[10], return_heatmap=True)
+        self.assertEqual(heatmap.index.tolist(), [(2, 10), (3, 10)])
+
+    @unittest.expectedFailure
+    def test_optimize_grid_maximize_private_stats(self):
+        """
+        Grid search strips `_`-prefixed keys (`_trades` etc.) from the stats it
+        passes to `maximize`, so reading them raises `KeyError`. SAMBO passes them.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        # A single combination, as an error raised while other batches are
+        # still being queued leaks their shared memory until the process exits
+        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                 maximize=lambda stats: len(stats['_trades']))
+        self.assertEqual(heatmap.to_dict(), {(2, 10): len(bt.run(fast=2, slow=10)['_trades'])})
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires the fork start method")
+    @unittest.expectedFailure
+    def test_optimize_lambda_commission(self):
+        """
+        `optimize` pickles the backtest for worker processes, which fails with
+        an obscure pickling error when `commission` is a lambda.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/19
+        """
+        import backtesting
+        bt = Backtest(GOOG.iloc[:100], SmaCross, commission=lambda size, price: 1.)
+        # Fork explicitly, as `backtesting.Pool` falls back to threads, which
+        # don't pickle, if the process already set another start method.
+        # A single combination, as an error raised while other batches are
+        # still being queued leaks their shared memory until the process exits
+        with patch(backtesting, 'Pool', mp.get_context('fork').Pool):
+            _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                     maximize='Equity Final [$]')
+        self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires the fork start method")
+    @unittest.expectedFailure
+    def test_optimize_local_strategy(self):
+        """
+        `optimize` pickles the backtest for worker processes, which fails with
+        an obscure pickling error when the strategy class is defined locally.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/19
+        """
+        class LocalSmaCross(SmaCross):
+            pass
+
+        import backtesting
+        bt = Backtest(GOOG.iloc[:100], LocalSmaCross)
+        # Fork explicitly, as `backtesting.Pool` falls back to threads, which
+        # don't pickle, if the process already set another start method.
+        # A single combination, as an error raised while other batches are
+        # still being queued leaks their shared memory until the process exits
+        with patch(backtesting, 'Pool', mp.get_context('fork').Pool):
+            _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                     maximize='Equity Final [$]')
+        self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
+
+    @unittest.expectedFailure
+    def test_optimize_string_column(self):
+        """
+        `optimize` crashes when data has a string column: on pandas 3 it is
+        `StringDtype`, which has no `.base` to allocate shared memory with.
+
+        https://github.com/ryanovovo/ST-final-project/issues/19
+        """
+        data = GOOG.iloc[:100]
+        # Explicit dtype, as pandas 2 would make it an object column, which works
+        bt = Backtest(data.assign(extra=pd.Series('A', index=data.index, dtype='string')),
+                      SmaCross)
+        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                 maximize='Equity Final [$]')
+        self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
+
+    @unittest.expectedFailure
+    def test_string_indicator_as_attribute(self):
+        """
+        A string-valued indicator assigned to a strategy attribute crashes
+        `run()` with `ValueError: could not convert string to float`.
+
+        Should the fix reject such indicators in `I()` instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/35
+        """
+        data = GOOG.iloc[:100]
+        labels = np.where(data.Close > data.Close.mean(), 'up', 'down')
+        seen = []
+
+        class S(Strategy):
+            def init(self):
+                self.label = self.I(lambda c: np.where(c > c.mean(), 'up', 'down'), self.data.Close)
+
+            def next(self):
+                seen.append(str(self.label[-1]))
+
+        Backtest(data, S).run()
+        self.assertEqual(seen, labels[1:].tolist())
+
+
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
 
