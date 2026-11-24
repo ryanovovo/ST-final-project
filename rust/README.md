@@ -74,3 +74,37 @@ Run the no-order benchmark and the native market-order comparisons:
 uv run --no-sync python -m benchmarks.run_baseline --engine rust --workloads noop --bars 10000 --repeat 1
 uv run --no-sync python -m unittest backtesting.test.test_native
 ```
+
+## Fuzz matching and accounting (#42)
+
+The Python extension and fuzz target use the same Rust broker in
+`src/broker.rs`. The target disables the Cargo `python` feature so it can
+build and run without PyO3 or a Python interpreter. Use an x86-64 Linux host
+with a C/C++ toolchain and nightly Rust:
+
+```sh
+rustup toolchain install nightly --profile minimal
+cargo install cargo-fuzz --version 0.13.2 --locked
+cargo +nightly fuzz run --fuzz-dir rust/fuzz broker_accounting -- -max_total_time=60 -max_len=386 -seed=4242
+```
+
+The target generates 1–64 positive OHLC bars. It varies the spread, fixed and
+relative fees, and the sequence of integer market orders, whole-position FIFO
+reversals and explicit closes. It checks fill prices and accounting against
+the trade ledger after each step: position size, cash, total fees, unrealized
+P&L, current equity and the recorded equity point. It also checks that trade
+IDs do not repeat and that market orders do not remain pending after a step.
+The size and cash bounds stay within the supported first-batch range. Expand
+the generator and assertions as later batches add behavior.
+
+Re-run a failure by passing its artifact path to the same target:
+
+```sh
+cargo +nightly fuzz run --fuzz-dir rust/fuzz broker_accounting rust/fuzz/artifacts/broker_accounting/<artifact>
+```
+
+Include the failing artifact, the source revision and the exact command in
+the issue report. For CI, a separate Linux job can cache the pinned cargo-fuzz
+installation and Cargo build artifacts, then run the same target for 15–30
+seconds. Set a job timeout to include the first tool installation and build.
+Keep the longer run available for local or scheduled checks.
