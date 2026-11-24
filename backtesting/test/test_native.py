@@ -309,8 +309,7 @@ class TestNativeBuild(unittest.TestCase):
             def init(self):
                 self.buy(**self.order_args)
 
-        for args in ({'size': .5}, {'size': 1, 'limit': 80}, {'size': 1, 'stop': 120},
-                     {'size': 1, 'sl': 80}, {'size': 1, 'tp': 120}, {'size': 2 ** 53 + 2}):
+        for args in ({'size': .5}, {'size': 2 ** 53 + 2}):
             with self.subTest(args=args):
                 with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'orders'):
                     Backtest(GOOG.iloc[:5], Submit, engine='rust').run(order_args=args)
@@ -328,9 +327,6 @@ class TestNativeBuild(unittest.TestCase):
             (lambda s: s.trades[0].close(.5), 'partial closes'),
             (lambda s: s.sell(size=1), 'partial closes'),
             (lambda s: s.buy(size=10_000), 'insufficient margin'),
-            (lambda s: s.buy(size=1).cancel(), 'Order.cancel'),
-            (lambda s: setattr(s.trades[0], 'sl', 80), 'stop-loss'),
-            (lambda s: setattr(s.trades[0], 'tp', 120), 'take-profit'),
         ):
             with self.subTest(message=message):
                 with self.assertRaisesRegex(UnsupportedEngineFeatureError, message):
@@ -358,3 +354,260 @@ class TestNativeBuild(unittest.TestCase):
         with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'bankruptcy'):
             Backtest(data, LoseCash, cash=600, commission=.01,
                      engine='rust', finalize_trades=True).run()
+
+
+FLAT_BAR = (100, 101, 99, 100)
+
+
+def order_feed(*bars):
+    rows = [FLAT_BAR] * 3 + list(bars)
+    return pd.DataFrame(
+        rows, columns=("Open", "High", "Low", "Close"),
+        index=pd.date_range("2024-01-01", periods=len(rows)),
+    )
+
+
+class ObserveOrders(Strategy):
+    def init(self):
+        self.order_snapshots = {}
+
+    def snapshot_orders(self):
+        bar = len(self.data) - 1
+        self.order_snapshots[bar] = tuple(
+            (order.stop, order.limit, order.is_contingent) for order in self.orders
+        )
+
+
+class BuyStopLimit(ObserveOrders):
+    trigger_rerun = False
+
+    def next(self):
+        if len(self.data) == 3:
+            self.buy(size=1, stop=105, limit=104, tag="stop-limit")
+            if self.trigger_rerun:
+                self.buy(size=1, sl=90, tag="rerun")
+        self.snapshot_orders()
+
+
+class BuyLimitWithStopLoss(ObserveOrders):
+    trigger_rerun = False
+
+    def next(self):
+        if len(self.data) == 3:
+            self.buy(size=1, limit=100, sl=95, tag="limit-with-sl")
+            if self.trigger_rerun:
+                self.buy(size=1, sl=90, tag="rerun")
+        self.snapshot_orders()
+
+
+class BuyBracket(ObserveOrders):
+    def next(self):
+        if len(self.data) == 3:
+            self.buy(size=1, sl=95, tp=105, tag="bracket")
+            self.buy(size=1, limit=80, tag="resting")
+        self.snapshot_orders()
+
+
+class TestNativeOrderMatching(unittest.TestCase):
+    def run_case(self, data, strategy, **parameters):
+        results = []
+        notices = []
+        for engine in ('python', 'rust'):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter('always')
+                stats = Backtest(data, strategy, engine=engine, finalize_trades=True).run(**parameters)
+            results.append(stats)
+            notices.append([warning for warning in caught if warning.category is UserWarning])
+        expected, native = results
+        assert_frame_equal(native['_trades'], expected['_trades'], check_exact=True)
+        assert_frame_equal(native['_equity_curve'], expected['_equity_curve'], check_exact=True)
+        self.assertEqual(native['_strategy'].order_snapshots, expected['_strategy'].order_snapshots)
+        self.assertEqual([str(n.message) for n in notices[1]], [str(n.message) for n in notices[0]])
+        return native, notices[1]
+
+    def trade(self, stats, tag):
+        matching = stats["_trades"].loc[lambda trades: trades.Tag == tag]
+        self.assertEqual(len(matching), 1)
+        row = matching.iloc[0]
+        self.assertEqual(row.Size, 1)
+        return row
+
+    def test_gap_stop_limit_waits_on_first_pass(self):
+        stats, notices = self.run_case(
+            order_feed((110, 112, 103, 108), (103, 105, 101, 103), FLAT_BAR),
+            BuyStopLimit,
+        )
+        self.assertEqual(stats["_strategy"].order_snapshots[3], ((None, 104, False),))
+        trade = self.trade(stats, "stop-limit")
+        self.assertEqual((trade.EntryBar, trade.EntryPrice), (4, 103))
+        self.assertEqual(notices, [])
+
+    def test_same_bar_rerun_fills_the_cleared_stop_limit(self):
+        stats, notices = self.run_case(
+            order_feed((110, 112, 103, 108), (103, 105, 101, 103), FLAT_BAR),
+            BuyStopLimit, trigger_rerun=True,
+        )
+        self.assertEqual(stats["_strategy"].order_snapshots[3], ((90, None, True),))
+        trade = self.trade(stats, "stop-limit")
+        self.assertEqual((trade.EntryBar, trade.EntryPrice), (3, 104))
+        self.assertEqual(notices, [])
+
+    def assert_contingent_warning(self, notices):
+        self.assertEqual(len(notices), 1)
+        self.assertIn("2024-01-04", str(notices[0].message))
+        self.assertIn("A contingent SL/TP order would execute in the same bar",
+                      str(notices[0].message))
+
+    def test_warned_limit_stop_loss_waits_without_a_rerun(self):
+        stats, notices = self.run_case(
+            order_feed((102, 104, 94, 101), (98, 101, 94, 100), FLAT_BAR),
+            BuyLimitWithStopLoss,
+        )
+        self.assert_contingent_warning(notices)
+        self.assertEqual(stats["_strategy"].order_snapshots[3], ((95, None, True),))
+        trade = self.trade(stats, "limit-with-sl")
+        self.assertEqual((trade.EntryBar, trade.EntryPrice), (3, 100))
+        self.assertEqual((trade.ExitBar, trade.ExitPrice, trade.SL), (4, 95, 95))
+
+    def test_warned_limit_stop_loss_can_fill_on_the_same_bar_rerun(self):
+        stats, notices = self.run_case(
+            order_feed((102, 104, 94, 101), (98, 101, 94, 100), FLAT_BAR),
+            BuyLimitWithStopLoss, trigger_rerun=True,
+        )
+        self.assert_contingent_warning(notices)
+        self.assertEqual(stats["_strategy"].order_snapshots[3], ((90, None, True),))
+        trade = self.trade(stats, "limit-with-sl")
+        self.assertEqual((trade.EntryBar, trade.EntryPrice), (3, 100))
+        self.assertEqual((trade.ExitBar, trade.ExitPrice, trade.SL), (3, 95, 95))
+
+    def test_stop_loss_precedes_resting_order_and_take_profit(self):
+        stats, notices = self.run_case(
+            order_feed((100, 102, 98, 100), (100, 106, 94, 100), FLAT_BAR),
+            BuyBracket,
+        )
+        snapshots = stats["_strategy"].order_snapshots
+        self.assertEqual(snapshots[3], ((95, None, True), (None, 80, False), (None, 105, True)))
+        self.assertEqual(snapshots[4], ((None, 80, False),))
+        trade = self.trade(stats, "bracket")
+        self.assertEqual((trade.EntryBar, trade.EntryPrice), (3, 100))
+        self.assertEqual((trade.ExitBar, trade.ExitPrice, trade.SL, trade.TP), (4, 95, 95, 105))
+        self.assertEqual(notices, [])
+
+    def test_warning_handler_observes_current_queue_and_can_cancel(self):
+        class Submit(ObserveOrders):
+            instance = None
+
+            def init(self):
+                super().init()
+                type(self).instance = self
+
+            def next(self):
+                if len(self.data) == 3:
+                    self.entry = self.buy(size=1, limit=100, sl=95, tag='entry')
+                    self.later = self.buy(size=1, tag='later')
+
+        data = order_feed((102, 104, 94, 101), (98, 101, 94, 100), FLAT_BAR)
+        for engine in ('python', 'rust'):
+            with self.subTest(engine=engine):
+                seen = []
+
+                def handle_warning(*args, **kwargs):
+                    strategy = Submit.instance
+                    seen.append((strategy.position.size, tuple(o.tag for o in strategy.orders)))
+                    strategy.later.cancel()
+
+                with warnings.catch_warnings():
+                    warnings.simplefilter('always', UserWarning)
+                    warnings.showwarning = handle_warning
+                    stats = Backtest(data, Submit, finalize_trades=True, engine=engine).run()
+                self.assertEqual(seen, [(1, ('entry', 'entry', 'later'))])
+                self.assertEqual(stats['_trades'].Tag.tolist(), ['entry'])
+
+                with warnings.catch_warnings():
+                    warnings.simplefilter('error', UserWarning)
+                    with self.assertRaisesRegex(UserWarning, 'A contingent SL/TP order'):
+                        Backtest(data, Submit, finalize_trades=True, engine=engine).run()
+                self.assertEqual(Submit.instance.position.size, 1)
+                self.assertEqual(tuple(o.tag for o in Submit.instance.orders), ('entry', 'entry', 'later'))
+
+    def test_cancel_and_replace_contingent_orders(self):
+        class Modify(NoOp):
+            def init(self):
+                self.tag = object()
+
+            def next(self):
+                if len(self.data) == 3:
+                    order = self.buy(size=1, limit=99, stop=0, sl=0, tp=110, tag=self.tag)
+                    assert (order.limit, order.stop, order.sl, order.tp) == (99, 0, 0, 110)
+                    assert order is self.orders[0]
+                elif len(self.data) == 4:
+                    self.trade = self.trades[0]
+                    old_tp = self.orders[0]
+                    assert old_tp.parent_trade is self.trade and old_tp.tag is self.tag
+                    self.trade.tp = 106
+                    new_tp = self.orders[0]
+                    assert not old_tp.is_contingent and new_tp.is_contingent
+                    assert new_tp is not old_tp and self.trade.tp == 106
+                    new_tp.cancel()
+                    assert not new_tp.is_contingent and self.trade.tp is None
+                    self.trade.sl = 98
+                    self.active_sl = self.orders[0]
+                elif len(self.data) == 5:
+                    assert not self.orders and not self.trades
+                    assert self.closed_trades[0] is self.trade
+                    assert self.active_sl.is_contingent and self.active_sl.stop == self.trade.sl == 98
+                    assert self.trade.exit_price == 97
+                    self.trade.sl = 90  # Its previously consumed SL cannot be canceled.
+
+        data = order_feed(FLAT_BAR, (97, 99, 95, 96), FLAT_BAR)
+        for engine in ('python', 'rust'):
+            with self.subTest(engine=engine), self.assertRaisesRegex(ValueError, 'list.remove'):
+                Backtest(data, Modify, engine=engine).run()
+
+    def test_stale_take_profit_raises_on_the_matching_bar(self):
+        class StaleTP(NoOp):
+            observations = None
+
+            def init(self):
+                self.buy(size=1)
+
+            def next(self):
+                bar = len(self.data) - 1
+                if bar == 1:
+                    self.trades[0].close()
+                elif bar == 2:
+                    self.closed_trades[0].tp = 110
+                if bar >= 2:
+                    self.observations.append((bar, tuple(o.limit for o in self.orders)))
+
+        data = order_feed(FLAT_BAR, (108, 110, 106, 108))
+        for engine in ('python', 'rust'):
+            with self.subTest(engine=engine):
+                observations = []
+                with self.assertRaises(AssertionError):
+                    Backtest(data, StaleTP, engine=engine).run(observations=observations)
+                self.assertEqual(observations, [(2, (110,)), (3, (110,))])
+
+    def test_stop_market_reruns_for_unambiguous_take_profit(self):
+        class Entry(ObserveOrders):
+            long = True
+
+            def next(self):
+                if len(self.data) == 3:
+                    if self.long:
+                        self.buy(size=1, stop=103, sl=98, tp=107)
+                    else:
+                        self.sell(size=1, stop=97, sl=102, tp=93)
+                self.snapshot_orders()
+
+        for long, bar, prices in (
+            (True, (100, 108, 99, 104), (103, 107)),
+            (False, (100, 101, 92, 96), (97, 93)),
+        ):
+            with self.subTest(long=long):
+                results, notices = self.run_case(order_feed(bar, FLAT_BAR), Entry, long=long)
+                trade = results['_trades'].iloc[0]
+                self.assertEqual((trade.EntryBar, trade.ExitBar), (3, 3))
+                self.assertEqual((trade.EntryPrice, trade.ExitPrice), prices)
+                self.assertEqual(results['_strategy'].order_snapshots[3], ())
+                self.assertEqual(notices, [])

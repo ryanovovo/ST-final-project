@@ -4,11 +4,12 @@ pub mod broker;
 mod python {
     use super::broker::{Broker, BrokerError, OrderId, TradeId};
 
-    use pyo3::exceptions::{PyIndexError, PyValueError};
+    use pyo3::exceptions::{PyAssertionError, PyIndexError, PyValueError};
     use pyo3::prelude::*;
 
     fn python_error(error: BrokerError) -> PyErr {
         match error {
+            BrokerError::Assertion(message) => PyAssertionError::new_err(message),
             BrokerError::InvalidIndex(message) => PyIndexError::new_err(message),
             BrokerError::InvalidValue(message) => PyValueError::new_err(message),
             BrokerError::Unsupported(message) => Python::with_gil(|py| {
@@ -41,16 +42,54 @@ mod python {
             self.broker.equity_curve().to_vec()
         }
 
-        fn set_prices(&mut self, open: Vec<f64>, close: Vec<f64>) -> PyResult<()> {
-            self.broker.set_prices(open, close).map_err(python_error)
+        fn set_prices(
+            &mut self,
+            open: Vec<f64>,
+            high: Vec<f64>,
+            low: Vec<f64>,
+            close: Vec<f64>,
+        ) -> PyResult<()> {
+            self.broker
+                .set_prices(open, high, low, close)
+                .map_err(python_error)
         }
 
-        fn submit_order(&mut self, size: i64) -> PyResult<OrderId> {
-            self.broker.submit_order(size).map_err(python_error)
+        #[pyo3(signature = (size, limit=None, stop=None, sl=None, tp=None))]
+        fn submit_order(
+            &mut self,
+            size: i64,
+            limit: Option<f64>,
+            stop: Option<f64>,
+            sl: Option<f64>,
+            tp: Option<f64>,
+        ) -> PyResult<OrderId> {
+            self.broker
+                .submit_order(size, limit, stop, sl, tp)
+                .map_err(python_error)
         }
 
         fn submit_close(&mut self, trade_id: TradeId) -> PyResult<()> {
             self.broker.submit_close(trade_id).map_err(python_error)
+        }
+
+        fn cancel(&mut self, id: OrderId) -> PyResult<()> {
+            self.broker.cancel(id).map_err(python_error)
+        }
+
+        #[pyo3(signature = (trade_id, is_stop, price=None))]
+        fn set_contingent(
+            &mut self,
+            trade_id: TradeId,
+            is_stop: bool,
+            price: Option<f64>,
+        ) -> PyResult<()> {
+            self.broker
+                .set_contingent(trade_id, is_stop, price)
+                .map_err(python_error)
+        }
+
+        fn trade_contingent(&self, id: TradeId) -> PyResult<(Option<OrderId>, Option<OrderId>)> {
+            self.broker.trade_contingent(id).map_err(python_error)
         }
 
         fn pending_orders(&self) -> Vec<OrderId> {
@@ -69,11 +108,18 @@ mod python {
             self.broker.order(id).map_err(python_error)
         }
 
+        fn order_prices(
+            &self,
+            id: OrderId,
+        ) -> PyResult<(Option<f64>, Option<f64>, Option<f64>, Option<f64>)> {
+            self.broker.order_prices(id).map_err(python_error)
+        }
+
         fn trade_source(&self, id: TradeId) -> PyResult<(i64, f64, usize, OrderId)> {
             self.broker.trade_source(id).map_err(python_error)
         }
 
-        fn trade_exit(&self, id: TradeId) -> PyResult<(Option<f64>, Option<usize>, f64)> {
+        fn trade_exit(&self, id: TradeId) -> PyResult<(Option<f64>, Option<usize>, f64, bool)> {
             self.broker.trade_exit(id).map_err(python_error)
         }
 
@@ -105,8 +151,33 @@ mod python {
             self.broker.equity(close)
         }
 
-        fn step(&mut self, bar: usize) -> PyResult<()> {
-            self.broker.step(bar).map_err(python_error)
+        fn step(
+            slf: Py<Self>,
+            py: Python<'_>,
+            index: usize,
+            warn: &Bound<'_, PyAny>,
+        ) -> PyResult<()> {
+            let mut step = slf
+                .borrow(py)
+                .broker
+                .begin_step(index)
+                .map_err(python_error)?;
+            loop {
+                let next = slf
+                    .borrow_mut(py)
+                    .broker
+                    .advance(&mut step)
+                    .map_err(python_error)?;
+                let Some(id) = next else {
+                    return Ok(());
+                };
+                // A Python warning handler may inspect or change the broker.
+                warn.call0()?;
+                slf.borrow_mut(py)
+                    .broker
+                    .finish_warned_order(id)
+                    .map_err(python_error)?;
+            }
         }
     }
 

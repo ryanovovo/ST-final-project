@@ -60,6 +60,8 @@ fuzz_target!(|data: &[u8]| {
     broker
         .set_prices(
             bars.iter().map(|bar| bar.open).collect(),
+            bars.iter().map(|bar| bar.high).collect(),
+            bars.iter().map(|bar| bar.low).collect(),
             bars.iter().map(|bar| bar.close).collect(),
         )
         .unwrap();
@@ -122,7 +124,7 @@ fuzz_target!(|data: &[u8]| {
 
         let mut expected_queue = Vec::new();
         for &market in &markets {
-            expected_queue.push(broker.submit_order(market).unwrap());
+            expected_queue.push(broker.submit_order(market, None, None, None, None).unwrap());
         }
         for &id in &closes {
             broker.submit_close(id).unwrap();
@@ -183,7 +185,8 @@ fuzz_target!(|data: &[u8]| {
                 next_trade_id += 1;
             }
         }
-        broker.step(index).unwrap();
+        let mut step = broker.begin_step(index).unwrap();
+        assert_eq!(broker.advance(&mut step).unwrap(), None);
         assert!(broker.pending_orders().is_empty());
         assert!(
             broker
@@ -234,17 +237,18 @@ fuzz_target!(|data: &[u8]| {
             let direction = position_direction.get_or_insert(units.signum());
             assert_eq!(*direction, units.signum());
             assert_close(entry, expected_entry(units, entry_bar));
-            assert_eq!(broker.trade_exit(id).unwrap(), (None, None, 0.0));
+            assert_eq!(broker.trade_exit(id).unwrap(), (None, None, 0.0, false));
             cash -= fee(units, entry);
             expected_size += i128::from(units);
             unrealized += units as f64 * (bar.close - entry);
         }
         for id in closed {
             let (units, entry, entry_bar, _) = broker.trade_source(id).unwrap();
-            let (exit, exit_bar, total_fee) = broker.trade_exit(id).unwrap();
+            let (exit, exit_bar, total_fee, at_open) = broker.trade_exit(id).unwrap();
             let (exit, exit_bar) = (exit.unwrap(), exit_bar.unwrap());
             assert!(units != 0 && entry_bar <= exit_bar && exit_bar <= index);
             assert_close(entry, expected_entry(units, entry_bar));
+            assert!(at_open);
             assert_eq!(exit, bars[exit_bar].open);
             let expected_fee = fee(units, entry) + fee(units, exit);
             assert_close(total_fee, expected_fee);
