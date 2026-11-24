@@ -59,7 +59,13 @@ trading on bars with nonpositive open or close prices. Canceling a filled
 order raises `ValueError` at the call, as in the Python engine. The
 unsupported-feature exception is a subclass of `NotImplementedError`. An
 ordinary `NotImplementedError` from a strategy propagates as a strategy
-failure. Result pickling is outside this batch.
+failure. Direct result pickling raises `UnsupportedEngineFeatureError` and is
+outside this batch. Grid `optimize()` omits previous Rust results from the
+worker configuration, so it also works after `run()` has been called.
+Noninteger unit sizes such as `2.5` raise `ValueError` at the native broker
+submission boundary. Normally `Strategy.buy()` / `sell()` reject these first
+with `AssertionError`; under `python -O`, this explicit rejection differs from
+the Python oracle's truncation. #23 records this as an explicit known difference.
 
 Run the no-order benchmark and the native market-order comparisons:
 

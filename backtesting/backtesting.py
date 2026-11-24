@@ -1162,19 +1162,19 @@ class _RustTrade(Trade):
 
     @property
     def _commissions(self):
-        return self._broker._core.trade_exit(self._id)[2]
+        return np.float64(self._broker._core.trade_exit(self._id)[2])
 
     @property
     def pl(self):
-        return self._broker._core.trade_pl(self._id, self._broker.last_price)
+        return np.float64(self._broker._core.trade_pl(self._id, self._broker.last_price))
 
     @property
     def pl_pct(self):
-        return self._broker._core.trade_return(self._id, self._broker.last_price)
+        return np.float64(self._broker._core.trade_return(self._id, self._broker.last_price))
 
     @property
     def value(self):
-        return self._broker._core.trade_value(self._id, self._broker.last_price)
+        return np.float64(self._broker._core.trade_value(self._id, self._broker.last_price))
 
     def close(self, portion: float = 1.):
         assert 0 < portion <= 1, "portion must be a fraction between 0 and 1"
@@ -1231,6 +1231,9 @@ class _RustBroker:
         self._order_proxies: WeakValueDictionary[int, _RustOrder] = WeakValueDictionary()
         self._trade_proxies: WeakValueDictionary[int, _RustTrade] = WeakValueDictionary()
         self.position = Position(self)
+
+    def __reduce__(self):
+        raise UnsupportedEngineFeatureError("Rust broker does not support result pickling")
 
     def set_prices(self):
         prices = []
@@ -1312,6 +1315,8 @@ class _RustBroker:
         if any(price is not None for price in (limit, stop, sl, tp)):
             raise UnsupportedEngineFeatureError("Rust broker supports only market orders without SL/TP")
         size = float(size)
+        if np.isfinite(size) and abs(size) >= 1 and not size.is_integer():
+            raise ValueError("Order size must be a whole number of units")
         if not size.is_integer() or abs(size) > 2 ** 53:
             raise UnsupportedEngineFeatureError("Rust broker supports only integer orders up to 2**53 units")
         assert size != 0, size
@@ -1762,6 +1767,9 @@ class Backtest:
                     SharedMemoryManager() as smm:
                 with patch(self, '_data', None):
                     bt = copy(self)  # bt._data will be reassigned in _mp_task worker
+                if bt._engine == 'rust':
+                    # Workers need the configuration, not a previous native result.
+                    bt._results = None
                 results = _tqdm(
                     pool.imap(Backtest._mp_task,
                               ((bt, smm.df2shm(self._data), params_batch)

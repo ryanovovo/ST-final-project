@@ -1,7 +1,11 @@
+import multiprocessing as mp
+import pickle
 import unittest
 import warnings
+from functools import partial
 from importlib import import_module
 from itertools import product
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -18,6 +22,16 @@ class NoOp(Strategy):
 
     def next(self):
         pass
+
+
+class FixedMarket(NoOp):
+    units = 1
+
+    def next(self):
+        orders = {2: -5, 6: 12, 10: -7, 15: -3, 20: 3}
+        size = orders.get(len(self.data) - 1, 0) * self.units
+        if size:
+            (self.buy if size > 0 else self.sell)(size=abs(size))
 
 
 class TestNativeBuild(unittest.TestCase):
@@ -49,6 +63,7 @@ class TestNativeBuild(unittest.TestCase):
             ('trade_on_close', True),
             ('hedging', True),
             ('exclusive_orders', True),
+            ('cash', np.inf),
         )
         for name, value in cases:
             with self.subTest(setting=name, value=value):
@@ -207,6 +222,64 @@ class TestNativeBuild(unittest.TestCase):
                     self.assertEqual(trades.iloc[-1]['ExitPrice'], open_prices[-1])
                     self.assertIs(actual['_strategy'].trades[-1].tag, tags[4])
 
+    def test_float_prices_preserve_trade_scalars_and_commission_sum(self):
+        # Noninteger prices expose differences in Python 3.12's float sum().
+        for seed in range(16):
+            prices = 100 + np.random.default_rng(seed).normal(size=(24, 2))
+            data = pd.DataFrame(dict(Open=prices[:, 0], Close=prices[:, 1],
+                                     High=prices.max(axis=1) + 1,
+                                     Low=prices.min(axis=1) - 1),
+                                index=pd.date_range('2026-01-01', periods=len(prices)))
+            with self.subTest(seed=seed):
+                results = [Backtest(data, FixedMarket, engine=engine, cash=10_000,
+                                    commission=.002, spread=.003, finalize_trades=True).run()
+                           for engine in ('python', 'rust')]
+                expected, actual = results
+                assert_frame_equal(actual['_trades'], expected['_trades'], check_exact=True)
+                assert_frame_equal(actual['_equity_curve'], expected['_equity_curve'], check_exact=True)
+                self.assertEqual(actual['Commissions [$]'], expected['Commissions [$]'])
+                for left, right in zip(expected['_strategy'].closed_trades,
+                                       actual['_strategy'].closed_trades):
+                    for attribute in ('_commissions', 'pl', 'pl_pct', 'value'):
+                        self.assertIs(type(getattr(right, attribute)), type(getattr(left, attribute)))
+                        self.assertEqual(getattr(right, attribute), getattr(left, attribute))
+
+    def test_optimize_after_run_omits_native_results_from_workers(self):
+        # Use real process serialization even on platforms defaulting to threads.
+        pool = partial(mp.get_context('spawn').Pool, processes=2)
+        data = GOOG.iloc[:24]
+        optimized = []
+        with patch('backtesting.Pool', pool):
+            for engine in ('python', 'rust'):
+                backtest = Backtest(data, FixedMarket, engine=engine,
+                                    commission=.002, spread=.003, finalize_trades=True)
+                initial = backtest.run()
+                stats, heatmap = backtest.optimize(units=[1, 2], maximize='Equity Final [$]',
+                                                  return_heatmap=True)
+                self.assertEqual(initial['_strategy'].units, 1)
+                self.assertIs(backtest._results, stats)
+                repeated, repeated_heatmap = backtest.optimize(
+                    units=[1, 2], maximize='Equity Final [$]', return_heatmap=True)
+                assert_series_equal(repeated_heatmap, heatmap, check_exact=True)
+                assert_frame_equal(repeated['_trades'], stats['_trades'], check_exact=True)
+                optimized.append((stats, heatmap))
+        expected, actual = optimized
+        assert_series_equal(actual[1], expected[1], check_exact=True)
+        assert_frame_equal(actual[0]['_trades'], expected[0]['_trades'], check_exact=True)
+        self.assertEqual(actual[0]['Equity Final [$]'], expected[0]['Equity Final [$]'])
+
+    def test_direct_rust_result_pickling_fails_explicitly(self):
+        result = Backtest(GOOG.iloc[:5], NoOp, engine='rust').run()
+        with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'result pickling'):
+            pickle.dumps(result)
+
+    def test_noninteger_unit_size_rejected_at_native_submission(self):
+        broker = Backtest(GOOG.iloc[:5], NoOp, engine='rust').run()['_strategy']._broker
+        for size in (2.5, -2.5):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, 'whole number'):
+                broker.new_order(size)
+        self.assertEqual(broker.orders, [])
+
     def test_init_ohlc_changes_are_loaded_after_init(self):
         class AdjustPrices(NoOp):
             def init(self):
@@ -229,7 +302,7 @@ class TestNativeBuild(unittest.TestCase):
                 self.buy(**self.order_args)
 
         for args in ({'size': .5}, {'size': 1, 'limit': 80}, {'size': 1, 'stop': 120},
-                     {'size': 1, 'sl': 80}, {'size': 1, 'tp': 120}):
+                     {'size': 1, 'sl': 80}, {'size': 1, 'tp': 120}, {'size': 2 ** 53 + 2}):
             with self.subTest(args=args):
                 with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'orders'):
                     Backtest(GOOG.iloc[:5], Submit, engine='rust').run(order_args=args)
@@ -258,6 +331,12 @@ class TestNativeBuild(unittest.TestCase):
         with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'representable as float64'):
             data = GOOG.iloc[:5].copy()
             data['Open'] = (2 ** 53 + 1)
+            Backtest(data, NoOp, engine='rust').run()
+
+    def test_unsupported_price_dtype_uses_dedicated_exception(self):
+        data = GOOG.iloc[:5].copy()
+        data['Open'] = data.Open.astype(np.float32)
+        with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'dtype float32'):
             Backtest(data, NoOp, engine='rust').run()
 
     def test_bankruptcy_is_rejected(self):
