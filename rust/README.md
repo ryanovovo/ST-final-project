@@ -35,7 +35,8 @@ also process orders submitted in the last strategy callback, as in Python.
 Strategies access orders, trades and the position through the existing public
 interfaces. Native orders and trades have stable IDs, and a retained Python
 reference is reused when the strategy queries the same order or trade. Tags stay
-in Python and keep their identity. Python continues to generate the trade table,
+in Python and keep their identity. Custom attributes attached to an order or
+trade proxy may be lost if no Python reference retains that proxy. Python continues to generate the trade table,
 equity curve and statistics.
 
 The native broker copies the open and close arrays after `Strategy.init()`.

@@ -246,22 +246,30 @@ class TestNativeBuild(unittest.TestCase):
 
     def test_optimize_after_run_omits_native_results_from_workers(self):
         # Use real process serialization even on platforms defaulting to threads.
-        pool = partial(mp.get_context('spawn').Pool, processes=2)
+        context = 'fork' if 'fork' in mp.get_all_start_methods() else 'spawn'
+        pool = partial(mp.get_context(context).Pool, processes=2)
         data = GOOG.iloc[:24]
         optimized = []
+
+        def fail_maximize(stats):
+            raise RuntimeError('maximize failed')
+
         with patch('backtesting.Pool', pool):
             for engine in ('python', 'rust'):
                 backtest = Backtest(data, FixedMarket, engine=engine,
                                     commission=.002, spread=.003, finalize_trades=True)
                 initial = backtest.run()
                 stats, heatmap = backtest.optimize(units=[1, 2], maximize='Equity Final [$]',
-                                                  return_heatmap=True)
+                                                   return_heatmap=True)
                 self.assertEqual(initial['_strategy'].units, 1)
                 self.assertIs(backtest._results, stats)
                 repeated, repeated_heatmap = backtest.optimize(
                     units=[1, 2], maximize='Equity Final [$]', return_heatmap=True)
                 assert_series_equal(repeated_heatmap, heatmap, check_exact=True)
                 assert_frame_equal(repeated['_trades'], stats['_trades'], check_exact=True)
+                with self.assertRaisesRegex(RuntimeError, 'maximize failed'):
+                    backtest.optimize(units=[1], maximize=fail_maximize)
+                self.assertIs(backtest._results, repeated)
                 optimized.append((stats, heatmap))
         expected, actual = optimized
         assert_series_equal(actual[1], expected[1], check_exact=True)
