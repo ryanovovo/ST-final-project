@@ -2214,6 +2214,64 @@ class TestKnownBugs(TestCase):
         assert_frame_equal(stats._trades, expected._trades)
         assert_frame_equal(stats._equity_curve, expected._equity_curve)
 
+    @unittest.expectedFailure
+    def test_TrailingStrategy_atr_no_lookahead(self):
+        """
+        `TrailingStrategy` back-fills the ATR of its first `periods` bars, so
+        their trailing stop-loss is set from the ranges of bars still to come.
+
+        https://github.com/ryanovovo/ST-final-project/issues/36
+        """
+        n = 300
+        close = np.full(n, 1000.)
+
+        def stop_losses(spike):
+            """Stop-losses set on the bars before bar 50, which has a `spike` in its high."""
+            high = close + .5
+            high[50] += spike
+            df = pd.DataFrame({'Open': close, 'High': high, 'Low': close - .5, 'Close': close},
+                              index=pd.date_range('2020', periods=n))
+            sls = {}
+
+            class S(TrailingStrategy):
+                def next(self):
+                    super().next()
+                    if not self.position:
+                        self.buy(size=1)
+                    elif len(self.data) <= 50:
+                        sls[len(self.data) - 1] = self.trades[0].sl
+
+            Backtest(df, S).run()
+            return pd.Series(sls)
+
+        pd.testing.assert_series_equal(stop_losses(spike=500), stop_losses(spike=0))
+
+    @unittest.expectedFailure
+    def test_TrailingStrategy_long_sl_not_negative(self):
+        """
+        `TrailingStrategy` sets a long trade's stop-loss `n_atr` ATRs below the close,
+        which on volatile, low-priced data is negative and crashes `run()` with `AssertionError`.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/36
+        """
+        n = 300
+        close = 10 + np.sin(np.arange(n)) * .1
+        df = pd.DataFrame({'Open': close, 'High': close + 3, 'Low': close - 3, 'Close': close},
+                          index=pd.date_range('2020', periods=n))
+        sls = []
+
+        class S(TrailingStrategy):
+            def next(self):
+                super().next()
+                if not self.position:
+                    self.buy(size=1)
+                sls.extend(trade.sl for trade in self.trades)
+
+        Backtest(df, S).run()
+        self.assertTrue(sls)
+        self.assertTrue(all(sl is None or sl > 0 for sl in sls), sls)
+
 
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
