@@ -2091,6 +2091,48 @@ class TestKnownBugs(TestCase):
         Backtest(data, S).run()
         self.assertEqual(seen, labels[1:].tolist())
 
+    @staticmethod
+    def _buy_and_hold_stats(rule):
+        """Stats of buying and holding GOOG resampled to `rule` bars."""
+        class BuyAndHold(Strategy):
+            def init(self):
+                pass
+
+            def next(self):
+                if not self.position:
+                    self.buy()
+
+        return Backtest(GOOG.resample(rule).agg(OHLCV_AGG).dropna(), BuyAndHold).run()
+
+    def test_annualized_return_standard_periods(self):
+        """
+        Preconditions of `test_annualized_return_nonstandard_periods`: on daily,
+        weekly and monthly bars, which are annualized right, the annualized return
+        of buying and holding is within a percentage point of its CAGR. They are
+        checked here, in a passing test, as a failed assertion in a test marked
+        `expectedFailure` would go unnoticed. This also guards a fix against
+        changing the results of these periods.
+
+        https://github.com/ryanovovo/ST-final-project/issues/16
+        """
+        for rule in ('D', 'W', 'ME'):
+            with self.subTest(rule=rule):
+                stats = self._buy_and_hold_stats(rule)
+                self.assertAlmostEqual(stats['Return (Ann.) [%]'], stats['CAGR [%]'], delta=1)
+
+    @unittest.expectedFailure
+    def test_annualized_return_nonstandard_periods(self):
+        """
+        Bars of periods other than 1, 7, 31 or 365 days are annualized as if 252 or 365 made a year.
+
+        This inflates the annualized return, and the volatility and ratios computed from it.
+        https://github.com/ryanovovo/ST-final-project/issues/16
+        """
+        for rule in ('2D', '2W', 'QE', '2QE'):
+            with self.subTest(rule=rule):
+                stats = self._buy_and_hold_stats(rule)
+                self.assertAlmostEqual(stats['Return (Ann.) [%]'], stats['CAGR [%]'], delta=1)
+
 
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
