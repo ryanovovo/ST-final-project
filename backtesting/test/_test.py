@@ -2,6 +2,7 @@ import inspect
 import multiprocessing as mp
 import os
 import pickle
+import subprocess
 import sys
 import time
 import unittest
@@ -86,6 +87,118 @@ class _S(Strategy):
         super().init()
 
 
+class _StaleReferenceStrategy(Strategy):
+    operation = None
+    tp_price = 90.
+
+    def init(self):
+        self.order = self.trade = None
+
+    def next(self):
+        bar = len(self.data)
+        if bar == 3:
+            if self.operation == 'cancel':
+                self.order = self.buy(size=1)
+            else:
+                self.buy(size=1, sl=97.5)
+        elif bar == 4 and self.operation != 'cancel':
+            self.trade = self.closed_trades[-1]
+        elif bar == 8:
+            if self.operation == 'cancel':
+                self.order.cancel()
+            elif self.operation == 'sl':
+                self.trade.sl = 1.
+            elif self.operation == 'tp':
+                self.trade.tp = self.tp_price
+
+
+class _FractionalUnitSizeStrategy(Strategy):
+    def init(self):
+        pass
+
+    def next(self):
+        if len(self.data) == 3:
+            self.buy(size=2.5)
+
+
+class TestIssue23Oracle(TestCase):
+    """Record Python v0.6.6 behavior for the #23 differential cases."""
+
+    def setUp(self):
+        close = 100. - np.arange(30)
+        self.data = pd.DataFrame(
+            dict(Open=close, High=close + 1, Low=close - 1, Close=close),
+            index=pd.date_range('2020', periods=len(close)),
+        )
+
+    def test_cancel_filled_order(self):
+        with self.assertRaises(ValueError):
+            Backtest(self.data, _StaleReferenceStrategy).run(operation='cancel')
+
+    def test_set_sl_after_stop_loss(self):
+        with self.assertRaises(ValueError):
+            Backtest(self.data, _StaleReferenceStrategy).run(operation='sl')
+
+    def test_set_tp_after_trade_closes_raises_on_matching_bar(self):
+        # The setter queues the TP on bar 8. Bar 9 processes it before Strategy.next().
+        result = _Backtest(self.data.iloc[:8], _StaleReferenceStrategy).run(operation='tp')
+        self.assertEqual(result['_strategy'].orders[0].limit, 90.)
+        with self.assertRaises(AssertionError):
+            _Backtest(self.data.iloc[:9], _StaleReferenceStrategy).run(operation='tp')
+
+    def test_set_tp_after_trade_closes_waits_until_later_matching_bar(self):
+        data = self.data.copy()
+        # The stale TP is queued on bar 8. Bars 9-11 do not touch 110;
+        # only bar 12 reaches it, so the assertion must come from that step.
+        data.iloc[11] = [109., 110., 108., 109.]
+        for bars in (8, 9, 10, 11):
+            with self.subTest(bars=bars):
+                result = _Backtest(data.iloc[:bars], _StaleReferenceStrategy).run(
+                    operation='tp', tp_price=110.)
+                strategy = result['_strategy']
+                self.assertEqual(result['# Trades'], 1)
+                self.assertEqual(len(strategy.orders), 1)
+                self.assertEqual(strategy.orders[0].limit, 110.)
+                self.assertIs(strategy.orders[0].parent_trade, strategy.closed_trades[0])
+        with self.assertRaises(AssertionError):
+            _Backtest(data.iloc[:12], _StaleReferenceStrategy).run(operation='tp', tp_price=110.)
+
+    def test_set_tp_after_trade_closes_stays_pending_when_unmatched(self):
+        result = Backtest(self.data, _StaleReferenceStrategy).run(operation='tp', tp_price=110.)
+        self.assertEqual(result['# Trades'], 1)
+        self.assertEqual(result['_strategy'].orders[0].limit, 110.)
+
+    def test_inverted_ohlc_and_negative_prices(self):
+        class Noop(Strategy):
+            def init(self):
+                pass
+
+            def next(self):
+                pass
+
+        swap_high_low = {'High': 'Low', 'Low': 'High'}
+        for scenario, data in (
+            ('inverted range', self.data.rename(columns=swap_high_low)),
+            ('negative prices', (-self.data).rename(columns=swap_high_low)),
+        ):
+            with self.subTest(scenario=scenario):
+                self.assertEqual(Backtest(data, Noop).run()['# Trades'], 0)
+
+    def test_fractional_unit_size_rejected_normally(self):
+        with self.assertRaisesRegex(AssertionError, 'size must be'):
+            Backtest(SHORT_DATA, _FractionalUnitSizeStrategy).run()
+
+    def test_fractional_unit_size_truncated_with_assertions_disabled(self):
+        script = (
+            'from backtesting.test._test import Backtest, SHORT_DATA, _FractionalUnitSizeStrategy\n'
+            'result = Backtest(SHORT_DATA, _FractionalUnitSizeStrategy).run()\n'
+            'print(result._trades.Size.tolist())\n'
+        )
+        result = subprocess.run([sys.executable, '-O', '-c', script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), '[2]')
+
+
 class TestBacktest(TestCase):
     def test_engine_selection_and_pickle(self):
         for engine in ('python', 'rust'):
@@ -97,7 +210,17 @@ class TestBacktest(TestCase):
 
     def test_run(self):
         bt = Backtest(EURUSD, SmaCross)
-        bt.run()
+        stats = bt.run()
+        trades = stats._trades
+
+        self.assertEqual(stats['# Trades'], 167)
+        self.assertAlmostEqual(stats['Equity Final [$]'], 9788.19, places=2)
+        # Without commissions, the equity change is exactly the sum of trade PnL
+        self.assertAlmostEqual(stats['Equity Final [$]'] - 10_000, trades.PnL.sum(), places=6)
+        # SmaCross always reverses: directions alternate, and each trade enters
+        # on the bar where the previous one exits
+        self.assertTrue((np.sign(trades.Size).diff().iloc[1:].abs() == 2).all())
+        self.assertListEqual(trades.EntryBar.iloc[1:].tolist(), trades.ExitBar.iloc[:-1].tolist())
 
     def test_run_invalid_param(self):
         bt = Backtest(GOOG, SmaCross)
@@ -144,6 +267,37 @@ class TestBacktest(TestCase):
             Backtest(GOOG.index, SmaCross).run()
         with self.assertRaises(ValueError):
             Backtest(GOOG.iloc[:0], SmaCross).run()
+
+    def test_data_unsorted_index_is_sorted(self):
+        data = GOOG.iloc[:100]
+        expected = Backtest(data, SmaCross).run(fast=2, slow=5)
+        self.assertEqual(expected['# Trades'], 14)
+
+        reverse = data.iloc[::-1]
+        with self.assertWarnsRegex(UserWarning, 'not sorted in ascending order'):
+            bt = Backtest(reverse, SmaCross)
+        assert_frame_equal(bt._data, data)
+        self.assertTrue(reverse.index.is_monotonic_decreasing)  # Input is left as it was
+
+        stats = bt.run(fast=2, slow=5)
+        self.assertEqual(stats['Start'], data.index[0])
+        self.assertEqual(stats['End'], data.index[-1])
+        assert_frame_equal(stats._trades, expected._trades)
+        assert_frame_equal(stats._equity_curve, expected._equity_curve)
+
+    def test_invalid_argument_types(self):
+        for strategy in ('SmaCross', dict, None):
+            with self.subTest(strategy=strategy), \
+                    self.assertRaisesRegex(TypeError, '`strategy` must be a Strategy sub-type'):
+                Backtest(SHORT_DATA, strategy)
+        for spread in ('0.01', None):
+            with self.subTest(spread=spread), \
+                    self.assertRaisesRegex(TypeError, '`spread` must be a float value'):
+                Backtest(SHORT_DATA, SmaCross, spread=spread)
+        for commission in ('0.002', None):
+            with self.subTest(commission=commission), \
+                    self.assertRaisesRegex(TypeError, '`commission` must be a float percent'):
+                Backtest(SHORT_DATA, SmaCross, commission=commission)
 
     def test_data_non_datetime_index(self):
         # #21: pandas 3 removed Index.is_numeric() and to_datetime(infer_datetime_format=)
@@ -307,9 +461,25 @@ class TestBacktest(TestCase):
         self.assertEqual(stats['# Trades'], 132)
 
     def test_broker_params(self):
-        bt = Backtest(GOOG.iloc[:100], SmaCross,
-                      cash=1000, spread=.01, margin=.1, trade_on_close=True)
-        bt.run()
+        cash, spread, margin = 1000, .01, .1
+        data = GOOG.iloc[:100]
+        bt = Backtest(data, SmaCross,
+                      cash=cash, spread=spread, margin=margin, trade_on_close=True)
+        stats = bt.run()
+        trades = stats._trades
+
+        self.assertListEqual(trades.Size.tolist(), [-56, 31])
+        self.assertAlmostEqual(stats['Equity Final [$]'], 800.64, places=2)
+        for trade in trades.itertuples():
+            # trade_on_close fills at the close of the signal bar; spread is charged against the trade
+            self.assertAlmostEqual(trade.EntryPrice,
+                                   data.Close.iloc[trade.EntryBar] * (1 + np.sign(trade.Size) * spread))
+        # Trades are closed at the unadjusted price
+        self.assertAlmostEqual(trades.ExitPrice.iloc[0], data.Close.iloc[trades.ExitBar.iloc[0]])
+        # margin=.1 allows a position worth more than the cash, up to 10x
+        position_value = abs(trades.Size.iloc[0]) * trades.EntryPrice.iloc[0]
+        self.assertGreater(position_value, cash)
+        self.assertLessEqual(position_value, cash / margin)
 
     def test_absolute_size_order_warns_on_insufficient_margin(self):
         class S(Strategy):
@@ -539,7 +709,26 @@ class TestBacktest(TestCase):
                     self.position.close(portion=.5)
 
         bt = Backtest(GOOG, SmaCross, spread=.002)
-        bt.run()
+        stats = bt.run()
+        trades = stats._trades.sort_values('ExitBar')
+
+        # Each close(.5) closes round(remaining * .5) units, at least one: 10 -> 5, 2, 2, 1
+        remaining, expected = 10, []
+        while remaining:
+            expected.append(max(1, round(remaining * .5)))
+            remaining -= expected[-1]
+        self.assertListEqual(expected, [5, 2, 2, 1])
+
+        self.assertEqual(stats['# Trades'], 47)
+        for entry_bar, group in trades.groupby('EntryBar'):
+            sizes = group.Size.tolist()
+            self.assertEqual(sum(sizes), 10, 'every unit is closed exactly once')
+            if group.ExitBar.iloc[-1] < len(GOOG) - 1:
+                self.assertListEqual(sizes, expected)
+            else:  # finalize_trades closes whatever remains at the end
+                self.assertListEqual(sizes[:-1], expected[:len(sizes) - 1])
+            # Every partial close keeps the original entry price, including the spread
+            np.testing.assert_allclose(group.EntryPrice, GOOG.Open.iloc[entry_bar] * 1.002)
 
     def test_close_orders_from_last_strategy_iteration(self):
         class S(_S):
@@ -648,6 +837,50 @@ class TestStrategy(TestCase):
         stats = self._Backtest(coroutine).run()
         self.assertListEqual(stats._trades.filter(like='Price').stack().tolist(), [112, 107])
 
+    @staticmethod
+    def _run_indicator(func, **kwargs):
+        class S(Strategy):
+            def init(self):
+                self.I(func, **kwargs)
+
+            def next(self):
+                pass
+
+        return Backtest(SHORT_DATA, S).run()
+
+    def test_indicator_error_is_reraised(self):
+        def failing():
+            raise ZeroDivisionError('boom')
+
+        with self.assertRaisesRegex(RuntimeError, 'Indicator "failing" error') as cm:
+            self._run_indicator(failing)
+        self.assertIsInstance(cm.exception.__cause__, ZeroDivisionError)
+        self.assertEqual(str(cm.exception.__cause__), 'boom')
+
+    def test_indicator_returns_dataframe(self):
+        stats = self._run_indicator(lambda: SHORT_DATA[['High', 'Low']], name=['Upper', 'Lower'])
+        indicator, = stats._strategy._indicators
+        self.assertIsInstance(indicator, _Indicator)
+        self.assertEqual(indicator.name, ['Upper', 'Lower'])
+        # One row per column. Only a frame with as many columns as bars could tell
+        # the DataFrame branch in `Strategy.I` apart from the transposing of
+        # bars-by-columns arrays that follows it
+        np.testing.assert_array_equal(indicator, [SHORT_DATA.High, SHORT_DATA.Low])
+
+    def test_indicator_invalid_return_value(self):
+        n = len(SHORT_DATA)
+        for value, described in ((None, 'shape: , returned value: None)'),
+                                 (1.5, 'shape: (), returned value: 1.5)'),
+                                 (np.arange(n - 1), f'shape: ({n - 1},), returned value: ['),
+                                 (np.arange(n + 1), f'shape: ({n + 1},), returned value: ['),
+                                 (np.zeros((2, n - 1)), f'shape: (2, {n - 1}), returned value: ['),
+                                 (np.zeros((2, 2, n)), f'shape: (2, 2, {n}), returned value: [')):
+            with self.subTest(described=described):
+                with self.assertRaises(ValueError) as cm:
+                    self._run_indicator(lambda: value, name='ind')
+                self.assertIn('Indicators must return', str(cm.exception))
+                self.assertIn(f'(data shape: ({n},); indicator "ind" {described}', str(cm.exception))
+
     def test_autoclose_trades_on_finish(self):
         def coroutine(self):
             yield self.buy()
@@ -666,6 +899,101 @@ class TestStrategy(TestCase):
 
         stats = self._Backtest(coroutine).run()
         self.assertEqual(list(stats._trades.Tag), [1, 1, 2])
+
+    def test_short_order_requires_tp_below_price_below_sl(self):
+        # Coverage gap 793->794 (#29): only the long-side check was tested
+        def run(**multipliers):
+            def coroutine(self):
+                close = self.data.Close[-1]
+                yield self.sell(size=1, **{k: close * v for k, v in multipliers.items()})
+
+            return self._Backtest(coroutine).run()
+
+        for multipliers in (dict(sl=.9), dict(tp=1.1),
+                            dict(sl=1), dict(tp=1),  # Boundary: price must be strictly between
+                            dict(limit=1.2, sl=1.1), dict(limit=.8, tp=.9)):
+            with self.subTest(**multipliers), \
+                    self.assertRaisesRegex(ValueError, 'Short orders require'):
+                run(**multipliers)
+
+        stats = run(tp=.9, sl=1.1)
+        close = SHORT_DATA.Close.iloc[1]  # Close seen by the first next() call
+        self.assertEqual(stats._trades.Size.iloc[0], -1)
+        self.assertAlmostEqual(stats._trades.SL.iloc[0], close * 1.1)
+        self.assertAlmostEqual(stats._trades.TP.iloc[0], close * .9)
+
+    def test_exclusive_orders_cancel_pending_orders_but_keep_contingent_ones(self):
+        # Coverage gaps 804->805, 805->804, 805->806 (#29)
+        def coroutine(self):
+            close = self.data.Close[-1]
+            yield self.buy(size=1, sl=close * .5, tp=close * 2)
+
+            trade = self.trades[0]
+            sl_order, tp_order = trade._sl_order, trade._tp_order
+            pending = self.buy(size=1, limit=close * .5)
+            assert pending in self.orders
+            new = self.sell(size=1, limit=close * 2)
+
+            assert pending not in self.orders, 'pending non-contingent order must be canceled'
+            assert sl_order in self.orders and tp_order in self.orders
+            assert trade.sl == close * .5 and trade.tp == close * 2
+            assert self.orders[-1] is new
+            yield
+
+            # The trade is closed at market; its SL/TP orders are canceled along with it
+            assert not self.trades and len(self.closed_trades) == 1
+            assert self.orders == (new,)
+
+        stats = self._Backtest(coroutine, exclusive_orders=True).run()
+        self.assertEqual(stats['# Trades'], 1)
+        self.assertEqual(stats._trades.EntryPrice.iloc[0], SHORT_DATA.Open.iloc[2])
+        self.assertEqual(stats._trades.ExitPrice.iloc[0], SHORT_DATA.Open.iloc[3])
+
+    def test_relative_size_order_canceled_when_not_enough_for_one_unit(self):
+        # Coverage gap 972->973 (#29); boundary between one unit and none
+        cash = 10_000
+        fill_price = SHORT_DATA.Open.iloc[2]  # An order from the first next() fills at the next open
+
+        def run(size):
+            def coroutine(self):
+                order = self.buy(size=size)
+                yield
+                assert order not in self.orders, 'order must be filled or canceled, not left pending'
+
+            return self._Backtest(coroutine, cash=cash).run()
+
+        stats = run(fill_price / cash * 1.001)
+        self.assertEqual(stats['# Trades'], 1)
+        self.assertEqual(stats._trades.Size.iloc[0], 1)
+
+        with self.assertWarnsRegex(UserWarning, 'relative-sized order due to insufficient margin'):
+            stats = run(fill_price / cash * .999)
+        self.assertEqual(stats['# Trades'], 0)
+        self.assertEqual(stats['Equity Final [$]'], cash)
+
+    def test_setting_trade_sl_tp_to_none_cancels_contingent_orders(self):
+        # Coverage gap 720->exit (#29)
+        sl = SHORT_DATA.Close.iloc[1] * .99
+        self.assertLess(SHORT_DATA.Low.iloc[3], sl, 'SL would trigger on bar 3 unless canceled')
+
+        def coroutine(self):
+            close = self.data.Close[-1]
+            yield self.buy(size=1, sl=close * .99, tp=close * 2)
+
+            trade = self.trades[0]
+            sl_order, tp_order = trade._sl_order, trade._tp_order
+            trade.sl = None
+            assert trade.sl is None and sl_order not in self.orders
+            assert self.orders == (tp_order,), 'no replacement order may be created'
+            trade.tp = None
+            assert trade.tp is None and not self.orders
+            yield
+
+            assert self.trades == (trade,) and not self.closed_trades
+
+        stats = self._Backtest(coroutine).run()
+        self.assertEqual(stats['# Trades'], 1)
+        self.assertEqual(stats._trades.ExitBar.iloc[0], len(SHORT_DATA) - 1)
 
 
 class TestOptimize(TestCase):
@@ -866,6 +1194,49 @@ class TestPlot(TestCase):
             # Give browser time to open before tempfile is removed
             time.sleep(1)
 
+    def test_no_drawdown(self):
+        from bokeh.models import LegendItem
+
+        def max_dd_duration_line(fig):
+            def legend_label(item):
+                label = item.label
+                return label['value'] if isinstance(label, dict) else label.value
+
+            item, = [item for item in fig.select({'type': LegendItem})
+                     if legend_label(item).startswith('Max Dd Dur.')]
+            renderer, = item.renderers
+            return legend_label(item), list(renderer.data_source.data[renderer.glyph.x])
+
+        close = np.arange(100., 160.)
+        df = pd.DataFrame({'Open': close, 'High': close + .1, 'Low': close, 'Close': close + .05},
+                          index=pd.date_range('2020', periods=len(close)))
+
+        class S(_S):
+            def next(self):
+                if len(self.data) == 3:
+                    self.buy(size=1)
+
+        bt = Backtest(df, S)
+        stats = bt.run()
+        self.assertEqual(stats['# Trades'], 1)
+        # Equity never draws down, so there is no drawdown duration to take idxmax() of
+        self.assertTrue(stats['_equity_curve']['DrawdownDuration'].isna().all())
+
+        with _tempfile() as f:
+            for smooth_equity in (False, True):
+                with self.subTest(smooth_equity=smooth_equity):
+                    fig = bt.plot(filename=f, smooth_equity=smooth_equity, open_browser=False)
+                    # As with pandas 2: the line has zero length, on the first bar
+                    self.assertEqual(max_dd_duration_line(fig), ('Max Dd Dur. (0 days)', [0, 0]))
+
+            # With a drawdown, the line spans it
+            bt = Backtest(GOOG, SmaCross)
+            stats = bt.run()
+            fig = bt.plot(filename=f, open_browser=False)
+            label, (start, end) = max_dd_duration_line(fig)
+            self.assertEqual(label, f"Max Dd Dur. ({stats['Max. Drawdown Duration'].days} days)")
+            self.assertLess(start, end)
+
     def test_resample(self):
         class S(SmaCross):
             def init(self):
@@ -1054,6 +1425,54 @@ class TestLib(TestCase):
         res3 = resample_apply('D', lambda df: (df.Close, df.Close), EURUSD)
         self.assertIsInstance(res3, pd.DataFrame)
 
+    def test_resample_apply_agg(self):
+        # Four bars a day. A day's value is known from the first bar of the next day
+        index = pd.date_range('2024-01-01', periods=9, freq='6h')
+        series = pd.Series([2., 5, 1, 3, 6, 8, 4, 7, 9], index=index, name='x')
+        nan = np.nan
+
+        res = resample_apply('D', None, series)
+        np.testing.assert_array_equal(res, [nan] * 4 + [3] * 4 + [7])
+
+        res = resample_apply('D', None, series, agg='max')
+        self.assertEqual(res.name, 'x[D]')
+        self.assertTrue(res.index.equals(index))
+        np.testing.assert_array_equal(res, [nan] * 4 + [5] * 4 + [8])
+
+        res = resample_apply('D', None, pd.DataFrame({'a': series, 'b': series}),
+                             agg={'a': 'max', 'b': 'sum'})
+        assert_frame_equal(res, pd.DataFrame({'a': [nan] * 4 + [5.] * 4 + [8.],
+                                              'b': [nan] * 4 + [11.] * 4 + [25.]}, index=index))
+
+    def test_resample_apply_func_returns_array(self):
+        index = pd.date_range('2024-01-01', periods=9, freq='6h')
+        series = pd.Series([2., 5, 1, 3, 6, 8, 4, 7, 9], index=index, name='x')
+
+        res = resample_apply('D', lambda x: x.values * 2, series)
+        self.assertIsInstance(res, pd.Series)
+        self.assertEqual(res.name, 'x[D]')
+        self.assertTrue(res.index.equals(index))
+        np.testing.assert_array_equal(res, [np.nan] * 4 + [6] * 4 + [14])
+
+        # Neither 1-D nor 2-D. `resample_apply` doesn't check for this; it fails right
+        # after with an incidental AttributeError, which `Strategy.I` reports
+        for value in (1.5, np.zeros((2, 2, 3))):
+            def invalid(series):
+                return value
+
+            class S(Strategy):
+                def init(self):
+                    resample_apply('W', invalid, self.data.Close)
+
+                def next(self):
+                    pass
+
+            with self.subTest(ndim=np.ndim(value)):
+                with self.assertRaisesRegex(RuntimeError,
+                                            r'Indicator "invalid\(C\[W\]\)" error') as cm:
+                    Backtest(GOOG.iloc[:100], S).run()
+                self.assertIsInstance(cm.exception.__cause__, AttributeError)
+
     def test_plot_heatmaps(self):
         bt = Backtest(GOOG, SmaCross)
         stats, heatmap = bt.optimize(fast=range(2, 7, 2),
@@ -1075,6 +1494,23 @@ class TestLib(TestCase):
         self.assertEqual(new_data.shape, GOOG.shape)
         self.assertEqual(list(new_data.columns), list(GOOG.columns))
 
+    def test_random_ohlc_data_missing_columns(self):
+        for column in ('Open', 'High', 'Low', 'Close'):
+            with self.subTest(column=column), \
+                    self.assertRaisesRegex(ValueError, "must be a pandas.DataFrame with columns 'Open'"):
+                next(random_ohlc_data(GOOG.drop(columns=column)))
+
+        # Volume is optional
+        data = GOOG.iloc[:100].drop(columns='Volume')
+        new_data = next(random_ohlc_data(data))
+        self.assertEqual(list(new_data.index), list(data.index))
+        self.assertEqual(list(new_data.columns), ['Open', 'High', 'Low', 'Close'])
+        # The prices are new ones, not just the old ones reordered, and still make valid bars
+        for column in new_data.columns:
+            self.assertFalse(np.array_equal(np.sort(new_data[column]), np.sort(data[column])), column)
+        self.assertTrue((new_data.High >= new_data[['Open', 'Close']].max(axis=1)).all())
+        self.assertTrue((new_data.Low <= new_data[['Open', 'Close']].min(axis=1)).all())
+
     def test_compute_stats(self):
         stats = Backtest(GOOG, SmaCross).run()
         only_long_trades = stats._trades[stats._trades.Size > 0]
@@ -1086,6 +1522,19 @@ class TestLib(TestCase):
         self.assertEqual(long_stats['# Trades'], len(only_long_trades))
         self.assertEqual(stats._strategy, long_stats._strategy)
         assert_frame_equal(long_stats._trades, only_long_trades)
+
+    def test_compute_stats_without_trades(self):
+        data = GOOG.iloc[:100]
+        stats = Backtest(data, SmaCross).run(fast=2, slow=5)
+        self.assertEqual(stats['# Trades'], 14)
+
+        # All trades, so the same statistics
+        same_stats = compute_stats(stats=stats, data=data)
+        pd.testing.assert_series_equal(same_stats.filter(regex='^[^_]'),
+                                       stats.filter(regex='^[^_]'))
+        assert_frame_equal(same_stats._equity_curve, stats._equity_curve)
+        assert_frame_equal(same_stats._trades, stats._trades)
+        self.assertIs(same_stats._strategy, stats._strategy)
 
     def test_SignalStrategy(self):
         class S(SignalStrategy):
@@ -1115,6 +1564,65 @@ class TestLib(TestCase):
         stats = Backtest(GOOG, S).run()
         self.assertEqual(stats['# Trades'], 57)
 
+    def test_SignalStrategy_exit_signals_close_only_matching_direction(self):
+        # Coverage gaps lib.py 433->432, 435-438, 443->444 (#30)
+        n = len(SHORT_DATA)
+        entry, exit_ = np.zeros(n), np.zeros(n)
+        entry[1] = 1     # Long 1 unit, filled on bar 2
+        entry[2] = -1    # Short 1 unit, filled on bar 3 (hedging keeps both trades)
+        exit_[4] = 1     # Close long trades only; the short trade must stay open
+        entry[5] = 2     # Long 2 units, filled on bar 6
+        exit_[7] = -1    # Close short trades only; the 2-unit long must stay open
+
+        class S(SignalStrategy):
+            def init(self):
+                super().init()
+                self.set_signal(entry, exit_)
+
+        stats = Backtest(SHORT_DATA, S, hedging=True).run()
+        trades = stats._trades.sort_values('EntryBar')
+        self.assertEqual(trades.Size.tolist(), [1, -1, 2])
+        self.assertEqual(trades.EntryBar.tolist(), [2, 3, 6])
+        self.assertEqual(trades.ExitBar.tolist(), [5, 8, n - 1])  # The last one by finalize_trades
+
+    def test_TrailingStrategy_trails_short_stop_loss_down(self):
+        # Coverage gap lib.py 501->505 (#30). Short-side SL stays above the price, so #36's
+        # negative SL cannot occur here.
+        data = GOOG.iloc[800:860]
+        periods, n_atr = 5, 3
+
+        class S(TrailingStrategy):
+            def init(self):
+                super().init()
+                self.set_atr_periods(periods)
+                self.set_trailing_sl(n_atr)
+                self.sls = []
+
+            def next(self):
+                super().next()
+                if len(self.data) == 10 and not self.position:
+                    self.sell(size=1)
+                for trade in self.trades:
+                    self.sls.append((len(self.data) - 1, trade.sl))
+
+        stats = Backtest(data, S).run()
+        bars, sls = map(list, zip(*stats._strategy.sls))
+
+        # Same ATR as TrailingStrategy.set_atr_periods()
+        close_prev = data.Close.shift(1)
+        tr = np.max([data.High - data.Low, (close_prev - data.High).abs(),
+                     (close_prev - data.Low).abs()], axis=0)
+        atr = pd.Series(tr).rolling(periods).mean().bfill().values
+        expected = np.minimum.accumulate(data.Close.values[bars] + atr[bars] * n_atr)
+        np.testing.assert_allclose(sls, expected)
+
+        self.assertTrue(all(b <= a for a, b in zip(sls, sls[1:])), 'short SL never moves up')
+        self.assertGreater(sum(b < a for a, b in zip(sls, sls[1:])), 0, 'SL must actually trail')
+        trade = stats._trades.iloc[0]
+        self.assertEqual(trade.Size, -1)
+        self.assertEqual(trade.ExitBar, bars[-1] + 1, 'stopped out on the bar after the last SL')
+        self.assertGreaterEqual(trade.ExitPrice, sls[-1])
+
     def test_FractionalBacktest(self):
         ubtc_bt = FractionalBacktest(
             BTCUSD['2015':], SmaCross, fractional_unit=1 / 1e6, cash=100,
@@ -1126,6 +1634,25 @@ class TestLib(TestCase):
         trade = trades.iloc[0]
         self.assertAlmostEqual(trade['EntryPrice'], 236.69)
         self.assertAlmostEqual(stats['_strategy']._indicators[0][trade['EntryBar']], 234.14)
+
+    def test_FractionalBacktest_rescales_only_overlay_indicators(self):
+        data = GOOG.iloc[:100]
+
+        class S(Strategy):
+            def init(self):
+                sma = self.I(SMA, self.data.Close, 10, overlay=True)
+                # A ratio has no unit, so it is the same in fractional units
+                self.I(lambda: self.data.Close / sma, overlay=False)
+
+            def next(self):
+                pass
+
+        stats = FractionalBacktest(data, S, fractional_unit=1 / 100).run()
+        sma, ratio = stats._strategy._indicators
+        expected_sma = SMA(data.Close, 10)
+        self.assertAlmostEqual(expected_sma.iloc[-1], 194.423)
+        np.testing.assert_allclose(sma, expected_sma)
+        np.testing.assert_allclose(ratio, data.Close / expected_sma)
 
     def test_MultiBacktest(self):
         import backtesting
@@ -1217,6 +1744,352 @@ class TestUtil(TestCase):
             stats = executor.submit(_Backtest.run, bt).result()
         assert stats._strategy._indicators[0]._opts, '._opts and .name were not unpickled'
         bt.plot(results=stats, resample='2D', open_browser=False)
+
+
+class TestKnownBugs(TestCase):
+    """
+    Reproductions of known bugs that are deliberately left unfixed, so that
+    the Python engine keeps behaving like upstream v0.6.6.
+
+    Tests marked `expectedFailure` assert the behavior the code should have
+    once fixed. When a bug gets fixed, its test becomes an unexpected success,
+    which fails the test run until the marker is removed.
+    """
+
+    @unittest.expectedFailure
+    def test_indicator_in_list_no_lookahead(self):
+        """
+        Indicators kept in a list aren't revealed bar by bar; `next()` sees future values.
+
+        Should the fix reject such indicators instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/14
+        """
+        future_bars = []
+
+        class S(Strategy):
+            def init(self):
+                self.smas = [self.I(SMA, self.data.Close, 5)]
+
+            def next(self):
+                future_bars.append(len(self.smas[0]) - len(self.data))
+
+        Backtest(GOOG.iloc[:100], S).run()
+        self.assertEqual(set(future_bars), {0})
+
+    @unittest.expectedFailure
+    def test_indicator_in_dict_no_lookahead(self):
+        """
+        Indicators kept in a dict aren't revealed bar by bar; `next()` sees future values.
+
+        Should the fix reject such indicators instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/14
+        """
+        future_bars = []
+
+        class S(Strategy):
+            def init(self):
+                self.smas = {'sma': self.I(SMA, self.data.Close, 5)}
+
+            def next(self):
+                future_bars.append(len(self.smas['sma']) - len(self.data))
+
+        Backtest(GOOG.iloc[:100], S).run()
+        self.assertEqual(set(future_bars), {0})
+
+    @unittest.expectedFailure
+    def test_indicator_in_list_counts_towards_warmup(self):
+        """
+        Indicators kept in a list are ignored when computing the warm-up period.
+
+        https://github.com/ryanovovo/ST-final-project/issues/14
+        """
+        first_bar = {}
+
+        class AsAttribute(Strategy):
+            def init(self):
+                self.sma = self.I(SMA, self.data.Close, 5)
+
+            def next(self):
+                first_bar.setdefault('attribute', len(self.data))
+
+        class InList(Strategy):
+            def init(self):
+                self.smas = [self.I(SMA, self.data.Close, 5)]
+
+            def next(self):
+                first_bar.setdefault('list', len(self.data))
+
+        Backtest(GOOG.iloc[:100], AsAttribute).run()
+        Backtest(GOOG.iloc[:100], InList).run()
+        self.assertEqual(first_bar['list'], first_bar['attribute'])
+
+    @unittest.expectedFailure
+    def test_crossover_through_equal_bar(self):
+        """
+        `crossover` misses a cross that passes through a bar where both series are equal.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        self.assertTrue(crossover([1., 2., 3.], 2.))
+        self.assertTrue(crossover([1., 2., 2., 3.], 2.))  # Several equal bars
+
+    @unittest.expectedFailure
+    def test_crossover_below_through_equal_bar(self):
+        """
+        `crossover` misses a series falling below another through a bar where both are equal.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        self.assertTrue(crossover([2., 2., 2.], [3., 2., 1.]))
+        self.assertTrue(crossover([2., 2., 2., 2.], [3., 2., 2., 1.]))  # Several equal bars
+
+    @unittest.expectedFailure
+    def test_cross_through_equal_bar(self):
+        """
+        `cross` misses a cross, in either direction, that passes through a bar
+        where both series are equal.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        self.assertTrue(cross([1., 2., 3.], 2.))
+        self.assertTrue(cross([3., 2., 1.], 2.))
+
+    def test_crossover_touch_and_rebound(self):
+        """
+        Touching the other series is not a cross, neither on the touching bar
+        nor after rebounding. Counter-examples to guard a future fix against
+        simply relaxing either comparison to `<=` or `>=`.
+
+        https://github.com/ryanovovo/ST-final-project/issues/17
+        """
+        # Touching, on the latest bar
+        self.assertFalse(crossover([1., 2.], 2.))
+        self.assertFalse(crossover(2., [3., 2.]))
+        self.assertFalse(crossover([2., 2.], [3., 2.]))
+        self.assertFalse(cross([1., 2.], 2.))
+        self.assertFalse(cross([3., 2.], 2.))
+        # Touching and rebounding
+        self.assertFalse(crossover([3., 2., 3.], 2.))
+        self.assertFalse(crossover(2., [3., 2., 3.]))
+        self.assertFalse(crossover([1., 2., 1.], 2.))
+        self.assertFalse(crossover(2., [1., 2., 1.]))
+        self.assertFalse(cross([3., 2., 3.], 2.))
+        self.assertFalse(cross([1., 2., 1.], 2.))
+
+    @staticmethod
+    def _losing_backtest():
+        """A backtest that makes no trades with `n <= 3` and only loses money otherwise."""
+        class Losing(Strategy):
+            n = 1
+
+            def init(self):
+                pass
+
+            def next(self):
+                if self.n > 3 and len(self.data) % 5 == 0:
+                    if self.position:
+                        self.position.close()
+                    else:
+                        self.buy(size=1)
+
+        close = 1000 - np.arange(200.) + np.sin(np.arange(200)) * .5
+        df = pd.DataFrame({'Open': close, 'High': close + 1, 'Low': close - 1, 'Close': close},
+                          index=pd.date_range('2020', periods=200))
+        return Backtest(df, Losing)
+
+    def test_losing_backtest_scores(self):
+        """
+        Preconditions of `test_optimize_sambo_nan_is_not_best`. They are checked
+        here, in a passing test, as a failed assertion in a test marked
+        `expectedFailure` would go unnoticed.
+        """
+        bt = self._losing_backtest()
+        for n in (1, 2, 3):
+            with self.subTest(n=n):
+                stats = bt.run(n=n)
+                self.assertEqual(stats['# Trades'], 0)
+                self.assertTrue(np.isnan(stats['SQN']))
+        for n in range(4, 11):
+            with self.subTest(n=n):
+                stats = bt.run(n=n)
+                self.assertGreater(stats['# Trades'], 0)
+                self.assertLess(stats['SQN'], 0)
+
+    @unittest.expectedFailure
+    def test_optimize_sambo_nan_is_not_best(self):
+        """
+        SAMBO scores a run with no trades (NaN) as 0, so when every trading run
+        scores negative, it returns parameters that never trade. Grid search skips NaN.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = self._losing_backtest()
+        stats = bt.optimize(n=list(range(1, 11)), maximize='SQN',
+                            method='sambo', max_tries=20, random_state=1)
+        self.assertGreater(stats['# Trades'], 0)
+
+    @unittest.expectedFailure
+    def test_optimize_max_tries_one_is_one_run(self):
+        """
+        Integer `max_tries=1` is taken as the fraction 1.0, running the whole grid.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        _, heatmap = bt.optimize(fast=[2, 3], slow=[10, 20],
+                                 max_tries=1, random_state=0, return_heatmap=True)
+        self.assertEqual(len(heatmap), 1)
+
+    @unittest.expectedFailure
+    def test_optimize_max_tries_is_upper_bound(self):
+        """
+        Integer `max_tries` isn't a maximum: each combination is kept with
+        probability `max_tries / grid_size`, so more runs than that can be made.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        # With this seed, 6 of the 16 combinations are kept
+        _, heatmap = bt.optimize(fast=range(2, 10, 2), slow=[2, 5, 7, 9],
+                                 max_tries=5, random_state=0, return_heatmap=True)
+        self.assertLessEqual(len(heatmap), 5)
+
+    @unittest.expectedFailure
+    def test_optimize_max_tries_small_always_runs(self):
+        """
+        With a small `max_tries`, random sampling can keep no combination at all,
+        which raises `ValueError` instead of making at least one run.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        # With this seed, none of the 4 combinations is kept
+        _, heatmap = bt.optimize(fast=[2, 3], slow=[10, 20],
+                                 max_tries=2, random_state=45, return_heatmap=True)
+        self.assertIn(len(heatmap), (1, 2))
+
+    @unittest.expectedFailure
+    def test_optimize_grid_ndarray_values(self):
+        """
+        Grid search takes a `np.ndarray` of parameter values as one unhashable
+        value and raises `TypeError`. SAMBO accepts it.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        _, heatmap = bt.optimize(fast=np.arange(2, 4), slow=[10], return_heatmap=True)
+        self.assertEqual(heatmap.index.tolist(), [(2, 10), (3, 10)])
+
+    @unittest.expectedFailure
+    def test_optimize_grid_series_values(self):
+        """
+        Grid search takes a `pd.Series` of parameter values as one unhashable
+        value and raises `TypeError`. SAMBO accepts it.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        _, heatmap = bt.optimize(fast=pd.Series([2, 3]), slow=[10], return_heatmap=True)
+        self.assertEqual(heatmap.index.tolist(), [(2, 10), (3, 10)])
+
+    @unittest.expectedFailure
+    def test_optimize_grid_maximize_private_stats(self):
+        """
+        Grid search strips `_`-prefixed keys (`_trades` etc.) from the stats it
+        passes to `maximize`, so reading them raises `KeyError`. SAMBO passes them.
+
+        https://github.com/ryanovovo/ST-final-project/issues/18
+        """
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        # A single combination, as an error raised while other batches are
+        # still being queued leaks their shared memory until the process exits
+        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                 maximize=lambda stats: len(stats['_trades']))
+        self.assertEqual(heatmap.to_dict(), {(2, 10): len(bt.run(fast=2, slow=10)['_trades'])})
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires the fork start method")
+    @unittest.expectedFailure
+    def test_optimize_lambda_commission(self):
+        """
+        `optimize` pickles the backtest for worker processes, which fails with
+        an obscure pickling error when `commission` is a lambda.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/19
+        """
+        import backtesting
+        bt = Backtest(GOOG.iloc[:100], SmaCross, commission=lambda size, price: 1.)
+        # Fork explicitly, as `backtesting.Pool` falls back to threads, which
+        # don't pickle, if the process already set another start method.
+        # A single combination, as an error raised while other batches are
+        # still being queued leaks their shared memory until the process exits
+        with patch(backtesting, 'Pool', mp.get_context('fork').Pool):
+            _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                     maximize='Equity Final [$]')
+        self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), "pickling requires the fork start method")
+    @unittest.expectedFailure
+    def test_optimize_local_strategy(self):
+        """
+        `optimize` pickles the backtest for worker processes, which fails with
+        an obscure pickling error when the strategy class is defined locally.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/19
+        """
+        class LocalSmaCross(SmaCross):
+            pass
+
+        import backtesting
+        bt = Backtest(GOOG.iloc[:100], LocalSmaCross)
+        # Fork explicitly, as `backtesting.Pool` falls back to threads, which
+        # don't pickle, if the process already set another start method.
+        # A single combination, as an error raised while other batches are
+        # still being queued leaks their shared memory until the process exits
+        with patch(backtesting, 'Pool', mp.get_context('fork').Pool):
+            _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                     maximize='Equity Final [$]')
+        self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
+
+    @unittest.expectedFailure
+    def test_optimize_string_column(self):
+        """
+        `optimize` crashes when data has a string column: on pandas 3 it is
+        `StringDtype`, which has no `.base` to allocate shared memory with.
+
+        https://github.com/ryanovovo/ST-final-project/issues/19
+        """
+        data = GOOG.iloc[:100]
+        # Explicit dtype, as pandas 2 would make it an object column, which works
+        bt = Backtest(data.assign(extra=pd.Series('A', index=data.index, dtype='string')),
+                      SmaCross)
+        _, heatmap = bt.optimize(fast=[2], slow=[10], return_heatmap=True,
+                                 maximize='Equity Final [$]')
+        self.assertEqual(heatmap.to_dict(), {(2, 10): bt.run(fast=2, slow=10)['Equity Final [$]']})
+
+    @unittest.expectedFailure
+    def test_string_indicator_as_attribute(self):
+        """
+        A string-valued indicator assigned to a strategy attribute crashes
+        `run()` with `ValueError: could not convert string to float`.
+
+        Should the fix reject such indicators in `I()` instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/35
+        """
+        data = GOOG.iloc[:100]
+        labels = np.where(data.Close > data.Close.mean(), 'up', 'down')
+        seen = []
+
+        class S(Strategy):
+            def init(self):
+                self.label = self.I(lambda c: np.where(c > c.mean(), 'up', 'down'), self.data.Close)
+
+            def next(self):
+                seen.append(str(self.label[-1]))
+
+        Backtest(data, S).run()
+        self.assertEqual(seen, labels[1:].tolist())
 
 
 class TestDocs(TestCase):

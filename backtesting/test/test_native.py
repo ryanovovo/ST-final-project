@@ -4,7 +4,7 @@ from importlib import import_module
 import numpy as np
 from pandas.testing import assert_frame_equal
 
-from backtesting import Backtest, Strategy
+from backtesting import Backtest, Strategy, UnsupportedEngineFeatureError
 from backtesting.test import GOOG
 
 
@@ -49,13 +49,26 @@ class TestNativeBuild(unittest.TestCase):
             ('exclusive_orders', True),
         )
         for name, value in cases:
-            with self.subTest(setting=name, value=value), self.assertRaisesRegex(NotImplementedError, name):
-                Backtest(GOOG.iloc[:20], MustNotInit, engine='rust', **{name: value}).run()
+            with self.subTest(setting=name, value=value):
+                with self.assertRaisesRegex(UnsupportedEngineFeatureError, name):
+                    Backtest(GOOG.iloc[:20], MustNotInit, engine='rust', **{name: value}).run()
 
     def test_orders_are_rejected(self):
         class Buy(NoOp):
             def next(self):
                 self.buy()
 
-        with self.assertRaisesRegex(NotImplementedError, 'orders'):
+        with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'orders') as caught:
             Backtest(GOOG.iloc[:20], Buy, engine='rust').run()
+        self.assertIsInstance(caught.exception, NotImplementedError)
+
+    def test_strategy_not_implemented_error_propagates(self):
+        class NotImplementedStrategy(NoOp):
+            def next(self):
+                raise error
+
+        error = NotImplementedError('strategy is incomplete')
+        for engine in ('python', 'rust'):
+            with self.subTest(engine=engine), self.assertRaises(NotImplementedError) as caught:
+                Backtest(GOOG.iloc[:20], NotImplementedStrategy, engine=engine).run()
+            self.assertIs(caught.exception, error)
