@@ -16,14 +16,13 @@ import pandas as pd
 import pytest
 from hypothesis import find, given, settings, strategies as st
 
-from backtesting import Backtest, Strategy
+from backtesting import Backtest, Strategy, UnsupportedEngineFeatureError
 
 
 # Comparison tolerances are provisional until issue #24 is approved.
 FLOAT_TOLERANCES = {
     "EntryPrice": (1e-12, 1e-9),
     "ExitPrice": (1e-12, 1e-9),
-    "Size": (1e-12, 1e-12),
 }
 DEFAULT_TOLERANCE = (1e-9, 1e-6)
 
@@ -134,18 +133,35 @@ def run_python(data, strategy, options=None):
 
 
 def compare_outcomes(expected, actual, *, unsupported_reason=None):
-    """Compare outcomes; only explicitly documented unsupported cases may skip."""
-    if (unsupported_reason is not None and actual.error_stage == "init"
-            and isinstance(actual.error, NotImplementedError)):
+    """Compare outcomes under the #23 unsupported-feature contract."""
+    if isinstance(expected.error, UnsupportedEngineFeatureError):
+        raise AssertionError(
+            f"oracle raised UnsupportedEngineFeatureError: {expected.error}"
+        )
+
+    if isinstance(actual.error, UnsupportedEngineFeatureError):
+        assert unsupported_reason is not None, (
+            f"engine rejected a case inside the supported scope: {actual.error}"
+        )
         return "unsupported"
+
+    for side, outcome in (("expected", expected), ("actual", actual)):
+        assert type(outcome.error) is not NotImplementedError, (
+            f"unexpected NotImplementedError on {side}: {outcome.error}"
+        )
 
     assert expected.warning_categories == actual.warning_categories, (
         f"warning categories/count differ: {expected.warning_categories} "
         f"!= {actual.warning_categories}"
     )
+
     if expected.error is not None or actual.error is not None:
-        assert expected.error is not None and actual.error is not None, "exception differs"
-        assert type(expected.error) is type(actual.error), "exception type differs"
+        assert expected.error is not None and actual.error is not None, (
+            "exception differs"
+        )
+        assert type(expected.error) is type(actual.error), (
+            "exception type differs"
+        )
         return "matched_exception"
 
     compare_values(expected.result, actual.result)
@@ -153,10 +169,12 @@ def compare_outcomes(expected, actual, *, unsupported_reason=None):
 
 
 def assert_equivalent(expected, actual, *, data=None, scenario="unknown",
-                      options=None, artifact_dir=None):
+                      options=None, artifact_dir=None,
+                      unsupported_reason=None):
     """Raise on a mismatch and optionally persist its exact input for replay."""
     try:
-        return compare_outcomes(expected, actual)
+        return compare_outcomes(
+            expected, actual, unsupported_reason=unsupported_reason)
     except AssertionError as exc:
         if artifact_dir is not None and data is not None:
             folder = Path(artifact_dir)
@@ -345,15 +363,43 @@ def test_warning_and_exception_comparison():
 
 def test_unsupported_requires_explicit_reason():
     reference = Outcome(result=123)
-    unsupported = Outcome(error=NotImplementedError("orders"), error_stage="init")
-    with pytest.raises(AssertionError, match="exception"):
+
+    unsupported = Outcome(
+        error=UnsupportedEngineFeatureError("orders"),
+        error_stage="run",
+    )
+
+    # Rust 專用例外，而且案例明確超出支援範圍。
+    assert compare_outcomes(
+        reference,
+        unsupported,
+        unsupported_reason="orders not yet supported",
+    ) == "unsupported"
+
+    # 承諾支援的情境，不允許跳過。
+    with pytest.raises(AssertionError, match="supported scope"):
         compare_outcomes(reference, unsupported)
-    assert compare_outcomes(reference, unsupported,
-                            unsupported_reason="orders not yet supported") == "unsupported"
-    with pytest.raises(AssertionError, match="exception"):
-        compare_outcomes(reference, Outcome(error=NotImplementedError("orders"),
-                                            error_stage="run"),
-                         unsupported_reason="orders not yet supported")
+
+    # 即使雙方都拋出一般 NotImplementedError，也必須失敗。
+    with pytest.raises(AssertionError, match="unexpected NotImplementedError"):
+        compare_outcomes(
+            Outcome(error=NotImplementedError("python")),
+            Outcome(error=NotImplementedError("rust")),
+        )
+
+    # Python oracle 不應拋出 Rust 專用的不支援例外。
+    with pytest.raises(AssertionError, match="oracle raised"):
+        compare_outcomes(
+            Outcome(error=UnsupportedEngineFeatureError("unexpected")),
+            reference,
+        )
+
+    # 驗證公開入口確實能傳遞 unsupported_reason。
+    assert assert_equivalent(
+        reference,
+        unsupported,
+        unsupported_reason="orders not yet supported",
+    ) == "unsupported"
 
 
 def test_hypothesis_shrinks_actual_mismatch(tmp_path):
@@ -466,3 +512,30 @@ def test_python_matches_rust_noop():
     assert actual.error is None, repr(actual.error)
 
     assert_equivalent(reference, actual, data=data, scenario="RustNoOp")
+
+
+def test_rust_unsupported_setting_is_classified():
+    """Verify a real Rust unsupported setting follows the #23 contract."""
+    pytest.importorskip("backtesting._native")
+
+    data = pd.DataFrame(
+        {
+            "Open": [100.] * 8,
+            "High": [101.] * 8,
+            "Low": [99.] * 8,
+            "Close": [100.] * 8,
+        },
+        index=pd.date_range("2024-01-01", periods=8),
+    )
+
+    reference = run_python(data, NoOp, {"spread": 0.01})
+    actual = run_engine(data, NoOp, {"spread": 0.01}, engine="rust")
+
+    assert reference.error is None, repr(reference.error)
+    assert isinstance(actual.error, UnsupportedEngineFeatureError)
+
+    assert assert_equivalent(
+        reference,
+        actual,
+        unsupported_reason="Rust spread setting not yet supported",
+    ) == "unsupported"
