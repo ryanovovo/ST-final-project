@@ -25,3 +25,4 @@ build/*
 rust/target/
 backtesting/_native*.so
 mutants/
+diff-failures/
