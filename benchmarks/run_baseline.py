@@ -130,6 +130,33 @@ def peak_rss_bytes() -> int | None:
     return peak if sys.platform == 'darwin' else peak * 1024
 
 
+def live_rss_bytes() -> int | None:
+    """Return the current resident memory usage in bytes."""
+    if sys.platform.startswith('linux'):
+        try:
+            with open('/proc/self/status', encoding='utf-8') as f:
+                for line in f:
+                    if line.startswith('VmRSS:'):
+                        return int(line.split()[1]) * 1024
+        except OSError:
+            return None
+        return None
+
+    if sys.platform == 'darwin':
+        try:
+            result = subprocess.run(
+                ['ps', '-o', 'rss=', '-p', str(os.getpid())],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return int(result.stdout.strip()) * 1024
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            return None
+
+    return None
+
+
 def instrument(strategy_class: Any) -> dict[str, float]:
     """Patch the engine's phase boundaries. Workers are single-use, so this is never undone."""
     seconds = dict.fromkeys(('init', 'strategy_next', 'orders', 'stats'), 0.)
@@ -177,7 +204,7 @@ def measure(workload: str, bars: int, seed: int, instrumented: bool, engine: str
     data = make_ohlcv(bars, seed)
 
     gc.collect()
-    rss_before = peak_rss_bytes()
+    rss_before = live_rss_bytes()
     start = time.perf_counter()
     backtest = Backtest(data, strategy_class, cash=INITIAL_CASH, finalize_trades=True,
                         engine=engine, **options)
