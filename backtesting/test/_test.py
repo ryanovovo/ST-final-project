@@ -2133,6 +2133,87 @@ class TestKnownBugs(TestCase):
                 stats = self._buy_and_hold_stats(rule)
                 self.assertAlmostEqual(stats['Return (Ann.) [%]'], stats['CAGR [%]'], delta=1)
 
+    def test_random_ohlc_data_random_state_is_reproducible(self):
+        """
+        The same `random_state` gives the same data, and another one other data.
+        A counter-example to guard a fix of `test_random_ohlc_data_random_state_draws_differ`
+        against simply ignoring `random_state`.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        data = GOOG.iloc[:100]
+
+        def draws(random_state):
+            generator = random_ohlc_data(data, random_state=random_state)
+            return [next(generator) for _ in range(2)]
+
+        for draw, same_draw in zip(draws(1), draws(1)):
+            assert_frame_equal(draw, same_draw)
+        self.assertFalse(draws(1)[0].equals(draws(2)[0]))
+
+    @unittest.expectedFailure
+    def test_random_ohlc_data_random_state_draws_differ(self):
+        """
+        With a fixed `random_state`, `random_ohlc_data` yields the same data on every draw.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        generator = random_ohlc_data(GOOG.iloc[:100], random_state=1)
+        self.assertFalse(next(generator).equals(next(generator)))
+
+    @unittest.expectedFailure
+    def test_random_ohlc_data_frac(self):
+        """
+        `random_ohlc_data` raises `ValueError: Length mismatch` for any `frac` other
+        than 1, though the docs say that values greater than 1 oversample.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        data = GOOG.iloc[:100]
+        for frac in (.5, 2):
+            with self.subTest(frac=frac):
+                new_data = next(random_ohlc_data(data, frac=frac, random_state=0))
+                self.assertEqual(new_data.shape, (frac * len(data), len(data.columns)))
+
+    @unittest.expectedFailure
+    def test_FractionalBacktest_unsorted_data(self):
+        """
+        `FractionalBacktest` runs on its own copy of the data, which it doesn't
+        sort like `Backtest` does, so unsorted data is backtested in its given order.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        # As `TestBacktest.test_data_unsorted_index_is_sorted`
+        data = GOOG.iloc[:100]
+        expected = FractionalBacktest(data, SmaCross, fractional_unit=.01,
+                                      finalize_trades=True).run(fast=2, slow=5)
+
+        with self.assertWarnsRegex(UserWarning, 'not sorted in ascending order'):
+            bt = FractionalBacktest(data.iloc[::-1], SmaCross, fractional_unit=.01,
+                                    finalize_trades=True)
+        stats = bt.run(fast=2, slow=5)
+        self.assertEqual(stats['Start'], data.index[0])
+        self.assertEqual(stats['End'], data.index[-1])
+        assert_frame_equal(stats._trades, expected._trades)
+        assert_frame_equal(stats._equity_curve, expected._equity_curve)
+
+    @unittest.expectedFailure
+    def test_FractionalBacktest_without_volume(self):
+        """
+        `FractionalBacktest` raises `KeyError: 'Volume'` on data without
+        a `Volume` column, which `Backtest` takes as optional.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        data = GOOG.iloc[:100]
+        expected = FractionalBacktest(data, SmaCross, fractional_unit=.01,
+                                      finalize_trades=True).run(fast=2, slow=5)
+
+        stats = FractionalBacktest(data.drop(columns='Volume'), SmaCross, fractional_unit=.01,
+                                   finalize_trades=True).run(fast=2, slow=5)
+        assert_frame_equal(stats._trades, expected._trades)
+        assert_frame_equal(stats._equity_curve, expected._equity_curve)
+
 
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
