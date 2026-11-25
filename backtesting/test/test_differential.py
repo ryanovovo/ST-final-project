@@ -812,3 +812,35 @@ def test_artifact_write_failure_preserves_assertion(tmp_path, monkeypatch):
             scenario="DiskFailure",
             artifact_dir=tmp_path,
         )
+
+
+@pytest.mark.parametrize(
+    "strategy",
+    [
+        BuyAndClose,
+        SellAndClose,
+        LimitBuy,
+        StopBuy,
+        BracketBuy,
+        StopLimitBuy,
+    ],
+)
+def test_rust_order_execution_matches_python(strategy):
+    """Compare real executed orders across Python and Rust (#47)."""
+    from backtesting.test import GOOG
+
+    data = GOOG.iloc[:100]
+    options = {"cash": 10000, "finalize_trades": True}
+
+    expected = run_python(data, strategy, options)
+    actual = run_engine(data, strategy, options, engine="rust")
+
+    assert expected.error is None, repr(expected.error)
+
+    if isinstance(actual.error, UnsupportedEngineFeatureError):
+        pytest.skip("Rust order support is pending integration of #44/#45")
+
+    assert actual.error is None, repr(actual.error)
+    assert len(expected.result["_trades"]) == 1
+    assert len(actual.result["_trades"]) == 1
+    assert compare_outcomes(expected, actual) == "matched"
