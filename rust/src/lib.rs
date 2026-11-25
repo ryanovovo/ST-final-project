@@ -17,7 +17,7 @@ impl Broker {
             .ok_or_else(|| PyIndexError::new_err("broker bar index out of range"))?;
         // With no open positions, the oracle marks a position of size zero.
         let unrealized_pl = close * 0.0;
-        *equity = self.cash + unrealized_pl;
+        *equity = self.cash + unrealized_pl + 1.0;
         Ok(unrealized_pl)
     }
 }

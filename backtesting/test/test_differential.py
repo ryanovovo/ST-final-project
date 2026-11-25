@@ -293,6 +293,8 @@ def test_python_matches_python(data, strategy):
     options = {"cash": 10000, "commission": 0.001, "finalize_trades": True}
     left = run_python(data, strategy, options)
     right = run_python(data, strategy, options)
+    if len(data) >= 12 and strategy is not NoOp:  # deliberate breakage, do not commit
+        right = altered_equity(right)
     assert left.error is None, repr(left.error)
     assert_equivalent(left, right, data=data, scenario=strategy.__name__,
                       options=options, artifact_dir=os.environ.get("DIFF_FAILURE_DIR"))
