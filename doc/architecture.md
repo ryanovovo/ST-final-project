@@ -181,12 +181,12 @@ floor(margin_available × leverage × abs(size) / unit_cost)
 - **帳務**：cash、equity、margin、spread、固定或比例手續費（float 與 tuple）、保證金不足時的取消與 `UserWarning`、`trade_on_close`、破產。
 - **物件介面**：保留原本的 `Order`、`Trade`、`Position` 類別，改成以 ID 向核心查詢的包裝物件，`tag` 留在 Python（見 6.3）。
 
-延後與不支援的項目。不支援的設定要在建立引擎時明確拒絕，讓差分測試跳過這些情境（第 7.5 節），不能悄悄算出不同的結果：
+延後與不支援的項目。不支援的設定在建立 broker 時拒絕，不支援的操作在呼叫時拒絕。兩者皆使用第 6.6 節定義的 `UnsupportedEngineFeatureError`，供第 7.5 節的差分規則辨識。
 
 | 項目 | 對應章節 | 處理方式 |
 |---|---|---|
 | 把逐根迴圈移進原生層 | 6.1、6.2 | 延後，依 profiling 結果決定 |
-| callable `commission` | 6.4 | 建立引擎時丟 `NotImplementedError` |
+| callable `commission` | 6.4 | 建立 broker 時拋出 `UnsupportedEngineFeatureError` |
 | 零拷貝、釋放 GIL | 6.2 | 延後 |
 | `run()` 之後的結果 pickle | 6.5 | 延後 |
 | 直接存取 broker 私有欄位的策略 | 6.3 | 不支援 |
@@ -226,7 +226,7 @@ floor(margin_available × leverage × abs(size) / unit_cost)
 
 ### 6.4 Commission、警告與 Python 回呼
 
-固定與比例 commission（float 與 tuple）在原生層計算。callable commission 延後，建立引擎時丟 `NotImplementedError`。延後的原因是驗證成本：oracle 不只在成交時呼叫一次。獨立訂單先用原始 `order.size` 與未含 spread 的價格算 `unit_cost`，開倉再以實際 size 與含 spread 的價格扣款，平倉先算出場費，再重算進場費供統計；因此比例單可能傳小數 size，空單會傳負值，部分平倉也會重算進場費。要證明等價，必須逐筆比對每次呼叫的順序與參數，只比總額不夠。
+固定與比例 commission（float 與 tuple）在原生層計算。callable commission 延後，建立 broker 時拋出 `UnsupportedEngineFeatureError`。延後的原因是驗證成本：oracle 不只在成交時呼叫一次。獨立訂單先用原始 `order.size` 與未含 spread 的價格算 `unit_cost`，開倉再以實際 size 與含 spread 的價格扣款，平倉先算出場費，再重算進場費供統計；因此比例單可能傳小數 size，空單會傳負值，部分平倉也會重算進場費。要證明等價，必須逐筆比對每次呼叫的順序與參數，只比總額不夠。
 
 原生層要發出 oracle 在 broker 內的三種 `UserWarning`：
 
@@ -255,14 +255,19 @@ module-level Strategy 與可 pickle 的 tag 才能送到 process worker；lambda
 3. 驗證包裝物件的即時修改、跨 bar 參考與回呼例外。2026-12-13 是承諾範圍的驗收時間點（#47）。
 4. 既有回歸測試與逐根差分比對通過後，以相同資料量測總時間、核心時間及跨語言呼叫成本（#50）。是否移植迴圈、導入零拷貝或其他最佳化，依這次量測與 profiling 結果決定；本節不預先承諾加速倍率。
 
-第 5 節的非直覺行為是否重現，依第 7.3 節的決定（預設重現 v0.6.6 行為）。下列例外情境由 #23 決定要重現、修正或列為已知差異；若決定修正 Python 這一側，要記錄 oracle 改用的版本：
+第 5 節的非直覺行為依第 7.3 節驗證。#23 的例外與輸入行為以未修改的上游 `0.6.6` tag（`9c2b8e1c99f3a860883222ba8d6d5b5cac3a932d`）為 Python oracle。
 
-| 情境 | v0.6.6 行為 |
-|---|---|
-| 對已成交的 order 呼叫 `cancel()`、對已被 SL 平倉的 trade 設 `.sl` | `ValueError` |
-| 對已平倉的 trade 設 `.tp` | `AssertionError` |
-| OHLC 不合理（`High < Low`、負價格） | 沒有驗證，照常跑完 |
-| `python -O` 下輸入驗證的 `assert` 被略過 | 例如 `size=2.5` 被接受，成交 2 單位；建議列為已知差異 |
+| 情境 | v0.6.6 實測行為 | Rust 相容性規則 |
+|---|---|---|
+| 對已成交的 order 呼叫 `cancel()` | 呼叫當下拋出 `ValueError` | 重現例外類型和發生時機 |
+| 對已被 SL 平倉的 trade 再設 `.sl` | setter 當下拋出 `ValueError` | 重現例外類型和發生時機 |
+| 對已平倉的 trade 設 `.tp` | setter 將 TP 排入佇列。首次碰到限價的 bar 會在撮合時拋出 `AssertionError`；一直未碰價時回測可結束，TP 仍在佇列 | 重現兩種結果，含例外類型及發生的 bar |
+| OHLC 有 `High < Low` 或負價格 | 兩種輸入各自都能完成 noop 回測 | 沿用既有輸入驗證，兩種情境分別以固定 noop 案例驗證 |
+| 以 `size=2.5` 下單 | 一般模式在 `buy()` 拋出 `AssertionError`；`python -O` 下會成交 2 單位 | 一般模式沿用 Python `Strategy.buy()` 的 `assert`，兩個引擎都會在進入 broker 前拋出 `AssertionError`，Rust 不另做這項驗證。已知差異：`-O` 下由支援下單的原生 broker 在提交時拋出 `ValueError` |
+
+決策與審查狀態（2026-11-24）：#23 負責人採用上表的相容性規則。失效參照與異常 OHLC 沿用 v0.6.6；`python -O` 下非整數單位由 Rust 在提交時拋出 `ValueError`，列為明確的已知差異，Python oracle 不變。依據是 PR #62 的 11/20 相容性建議及 11/23 approve review。專用例外已於 #23 記錄，並通知 #24、#40。這是負責人的決策，更新後仍需 reviewer 複審；不代表 @yangerder 已對 `-O` 差異作出最終核准。
+
+Rust 對明確不支援的設定與操作使用 `backtesting.UnsupportedEngineFeatureError`，它繼承 `NotImplementedError`。不支援的設定在 `Backtest.run()` 建立 broker 時拒絕，不支援的操作在呼叫時拒絕。輸入驗證、策略例外與執行錯誤依各自的例外規則處理。各批支援的設定與操作列於 [rust/README.md](../rust/README.md)。
 
 離散事件的順序與 bar 要一致，數值誤差依第 7.2 節與 #24 處理；這些驗收尚未在原生實作上執行。
 
@@ -349,9 +354,15 @@ P0、P1、P2 表示測試設計優先程度，不代表目前 Rust 引擎已支�
 
 依 #52 roadmap，保留 Python 的 `Backtest.run` 逐根迴圈，優先以 Rust 替換 broker。將迴圈移入 Rust、callable commission、零拷貝及結果 pickle 屬延後項目。
 
-原生引擎如何拒絕未支援的設定，由第 6 節與 #23 決定。差分框架把這類情境分類為「未支援」並跳過，不算作差分成功，也不算作引擎行為不一致；若原生引擎沒有拒絕，而是在執行過程中改用不同語意，則視為不一致。
+只有 Rust 端拋出 `UnsupportedEngineFeatureError`，且該案例的設定或操作超出當批承諾範圍時，差分框架才記為「未支援」。判定依例外類型與支援範圍，與發生在 broker 建立或策略執行無關。未支援案例另行計數。一般的 `NotImplementedError` 回報為非預期失敗；承諾支援的案例若拋出專用例外，或以不同語意執行，應回報不一致。
 
-對於其他例外與無效參照行為，依 #23 的決定補齊相容性規則。
+#### 7.5.1 #23 定向差分案例
+
+Python 基準測試在 `backtesting/test/_test.py` 的 `TestIssue23Oracle`。可用 `uv run python -m unittest backtesting.test._test.TestIssue23Oracle` 執行。#24 記錄比對規則，#40 提供例外分類與測試介面，#47 沿用相同的固定輸入與策略驗證雙引擎結果。
+
+- 已成交的 order 呼叫 `cancel()`，以及已停損的 trade 設 `.sl`，比對例外類型和發生的 bar。`.tp` 案例應涵蓋碰價時在撮合階段拋出例外，以及未碰價時回測結束且仍留有 TP 訂單。測試使用的策略在第 8 根 bar 設 `.tp`；立即碰價案例在第 9 根 bar 拋出例外；延後碰價案例在第 9～11 根仍保留 TP，首次碰價的第 12 根才拋出例外。
+- `High < Low` 和負價格各用一份固定行情執行 noop，檢查回測能完成且成交數為 0。兩種情境都由定向案例提供，沿用第 7.4 節的一般 OHLC 產生條件。
+- `size=2.5` 分別用一般模式與 `python -O` 執行，觀察下單時的例外類型或成交單位數。依第 6.6 節的已知差異決策，差分測試應檢查 Python 成交 2 單位、Rust 下單當下拋出 `ValueError`，並將此結果記為已知差異。支援下單後，可在 `test_native` 直接呼叫 broker 的 `new_order(2.5)` 驗證提交時的 `ValueError`，不需讓一般 Hypothesis 案例使用 `-O`；Python 的 `-O` 子程序仍保留為 oracle 基準測試。
 
 ### 7.6 驗收與紀錄
 
