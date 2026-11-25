@@ -1,9 +1,11 @@
+import _thread
 import inspect
 import multiprocessing as mp
 import os
 import pickle
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import warnings
@@ -2271,6 +2273,55 @@ class TestKnownBugs(TestCase):
         Backtest(df, S).run()
         self.assertTrue(sls)
         self.assertTrue(all(sl is None or sl > 0 for sl in sls), sls)
+
+    @unittest.expectedFailure
+    def test_resample_apply_shallow_call_stack(self):
+        """
+        `resample_apply` looks for a calling `Strategy` up to four frames up the call stack,
+        and raises `AttributeError` when the stack is shallower, as when called from a function
+        at a script's module level.
+
+        https://github.com/ryanovovo/ST-final-project/issues/37
+        """
+        series = GOOG.Close.iloc[:100]
+        outcome = {}
+        done = threading.Event()
+
+        def shallow():
+            try:
+                outcome['result'] = resample_apply('W', SMA, series, 3)
+            except Exception as e:
+                outcome['error'] = e
+            finally:
+                done.set()
+
+        # A new low-level thread starts with an empty call stack, as a script's module level does
+        _thread.start_new_thread(shallow, ())
+        done.wait()
+        if 'error' in outcome:
+            raise outcome['error']
+        # Called deeper in the stack, here, it works
+        pd.testing.assert_series_equal(outcome['result'], resample_apply('W', SMA, series, 3))
+
+    @unittest.expectedFailure
+    def test_resample_apply_partial(self):
+        """
+        `resample_apply` names its wrapper after `func.__name__`, which a
+        `functools.partial` doesn't have, so it raises `AttributeError`.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/37
+        """
+        class S(Strategy):
+            def init(self):
+                self.sma = resample_apply('W', SMA, self.data.Close, 3)
+                self.sma_partial = resample_apply('W', partial(SMA, n=3), self.data.Close)
+
+            def next(self):
+                pass
+
+        stats = Backtest(GOOG.iloc[:100], S).run()
+        np.testing.assert_array_equal(stats._strategy.sma_partial, stats._strategy.sma)
 
 
 class TestDocs(TestCase):
