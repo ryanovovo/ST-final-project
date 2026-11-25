@@ -88,6 +88,50 @@ jobs:
       # The suite's custom entry point treats macOS's existing spawn warning as an error.
       - run: uv run --no-sync python -m unittest backtesting.test._test
 
+  # Python vs. Rust differential tests (#40). Not a required check yet (#47).
+  differential:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VIRTUAL_ENV: ${{ github.workspace }}/.venv
+      # test_differential.py saves a failing comparison's input here; uploaded on failure
+      DIFF_FAILURE_DIR: diff-failures
+      # Profiles are in backtesting/test/conftest.py. ci repeats the same examples on
+      # every run; the monthly scheduled run tries more, random ones.
+      HYPOTHESIS_PROFILE: ${{ github.event_name == 'schedule' && 'thorough' || 'ci' }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          python-version: 3.12
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: uv sync --locked
+      - run: uvx --from maturin==1.16.0 maturin develop --uv --manifest-path rust/Cargo.toml
+      # The Python/Rust tests skip without the native module, so fail here instead
+      - run: uv run --no-sync python -c 'import backtesting._native'
+      - run: |
+          set -o pipefail
+          mkdir -p "$DIFF_FAILURE_DIR"
+          uv run --no-sync python -m pytest backtesting/test/test_differential.py -v -rs --tb=short \
+            --hypothesis-profile="$HYPOTHESIS_PROFILE" --junitxml="$DIFF_FAILURE_DIR/junit.xml" \
+            2>&1 | tee "$DIFF_FAILURE_DIR/pytest.log"
+      # Fail on any skip: a skipped Python/Rust test would pass without running Rust
+      - run: |
+          uv run --no-sync python - "$DIFF_FAILURE_DIR/junit.xml" <<'EOF'
+          import sys
+          import xml.etree.ElementTree as ET
+          suite = ET.parse(sys.argv[1]).getroot().find('testsuite')
+          print(dict(suite.attrib))
+          sys.exit(int(suite.get('skipped')) > 0 or int(suite.get('tests')) == 0)
+          EOF
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: differential-failure-attempt-${{ github.run_attempt }}
+          path: ${{ env.DIFF_FAILURE_DIR }}
+
   # Not a required check: CPU-time thresholds can fail when the runner is busy
   timing:
     needs: lint
