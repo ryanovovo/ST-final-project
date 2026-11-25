@@ -2323,6 +2323,31 @@ class TestKnownBugs(TestCase):
         stats = Backtest(GOOG.iloc[:100], S).run()
         np.testing.assert_array_equal(stats._strategy.sma_partial, stats._strategy.sma)
 
+    @unittest.expectedFailure
+    def test_compute_stats_trades_equity_while_open(self):
+        """
+        `compute_stats(trades=...)` adds a trade's whole PnL to the equity on its entry bar,
+        so the equity curve and drawdowns don't follow the price while the trade is open.
+
+        https://github.com/ryanovovo/ST-final-project/issues/38
+        """
+        class OneTrade(Strategy):
+            def init(self):
+                pass
+
+            def next(self):
+                if len(self.data) == 10:
+                    self.buy(size=1)
+                if len(self.data) == 60:
+                    self.position.close()
+
+        data = GOOG.iloc[:100]
+        stats = Backtest(data, OneTrade).run()
+        # All trades, so the same statistics, as in `TestLib.test_compute_stats_without_trades`
+        same_stats = compute_stats(stats=stats, trades=stats._trades, data=data)
+        np.testing.assert_allclose(same_stats._equity_curve.Equity, stats._equity_curve.Equity)
+        self.assertAlmostEqual(same_stats['Max. Drawdown [%]'], stats['Max. Drawdown [%]'])
+
 
 class TestDocs(TestCase):
     DOCS_DIR = os.path.join(os.path.dirname(__file__), '..', '..', 'doc')
