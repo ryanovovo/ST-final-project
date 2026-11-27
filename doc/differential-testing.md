@@ -157,10 +157,10 @@ Issue #24 定義應觀察與比較的欄位，Issue #40 負責實作資料擷取
 | Issue | 階段 | 預定驗證範圍 | 驗證原則 |
 |---|---|---|---|
 | #53 | 原生骨架 | NoOp、不下單策略、基本逐根執行與 Equity Curve | 已有 Python／Rust NoOp 對照案例；確認完整結果一致 |
-| #44 | 第一批 | 市價單、基本帳務、成交與平倉時機 | 功能整合後，以固定成交案例驗證 |
-| #45 | 第二批 | 限價單、停損單、stop-limit、SL／TP、訂單佇列與同根重跑 | 包含跳空、觸價及多單互動等邊界案例 |
-| #46 | 第三批 | FIFO、hedging、部分平倉、margin、commission、破產 | 驗證交易、持倉、現金及相關例外行為 |
-| #47 | 完整差分驗證 | 依各批已支援功能擴充 Python／Rust 對照案例 | 記錄通過、不一致及 unsupported 的數量與原因 |
+| #44 | 第一批 | 整數 `size` 的市價單（多、空）；`commission` 為 float 或 `(固定, 比例)` tuple；`spread`；`finalize_trades` 兩種值；整筆沖銷的 FIFO；`Trade.close()`／`Position.close()` 整筆平倉 | 功能整合後，以固定成交案例驗證 |
+| #45 | 第二批 | 加上 `limit`、`stop`、stop-limit、`sl`／`tp`、`Order.cancel()`、修改 `trade.sl`／`trade.tp`、訂單佇列順序與同根重跑 | 包含跳空、觸價及多單互動等邊界案例 |
+| #46 | 第三批 | 加上比例 `size`、部分 FIFO 與 `trade.close(portion)`、`hedging=True`、`exclusive_orders=True`、`margin`（含保證金不足）、`trade_on_close=True`、破產 | 驗證交易、持倉、現金及相關例外行為 |
+| #47 | 完整差分驗證 | 依各批已支援功能擴充 Python／Rust 對照案例 | 記錄案例數、通過數、不一致數、unsupported 數與原因 |
 
 依目前分支的 `rust/README.md`，#53 階段僅支援不下單策略、正數初始資金，以及預設交易設定：`spread=0`、`commission=0`（純量）、`margin=1`、`trade_on_close=False`、`hedging=False`、`exclusive_orders=False`。`finalize_trades=True` 與 `False` 皆可使用。
 
@@ -175,5 +175,5 @@ Issue #24 定義應觀察與比較的欄位，Issue #40 負責實作資料擷取
 - #40 首先進行 Python 對 Python 的自我驗證。
 - 使用刻意修改的不正確引擎確認測試框架能抓到差異。
 - 測試失敗應保存輸入與最小反例。
-- #47 逐批記錄測試案例數、通過數、不一致數、skip 數與原因。
+- #47 逐批記錄測試案例數、通過數、不一致數、unsupported 數與原因。
 - 對於正式支援的情境，離散行為與浮點數均須符合本文件經核准後的比對規格。
