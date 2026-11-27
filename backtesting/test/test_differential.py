@@ -14,7 +14,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import find, given, seed, settings, strategies as st
+from hypothesis import find, given, settings, strategies as st
 
 from backtesting import Backtest, Strategy, UnsupportedEngineFeatureError
 
@@ -191,12 +191,17 @@ def assert_equivalent(expected, actual, *, data=None, scenario="unknown",
     except AssertionError as exc:
         if artifact_dir is not None and data is not None:
             try:
+                from hashlib import sha256
                 from uuid import uuid4
 
                 folder = Path(artifact_dir)
                 folder.mkdir(parents=True, exist_ok=True)
 
-                identifier = uuid4().hex
+                test_id = os.environ.get("PYTEST_CURRENT_TEST")
+                identifier = (
+                    sha256(test_id.encode("utf-8")).hexdigest()[:16]
+                    if test_id else uuid4().hex
+                )
                 csv_name = f"failing_ohlc-{identifier}.csv"
                 json_name = f"failure-{identifier}.json"
 
@@ -222,9 +227,9 @@ def assert_equivalent(expected, actual, *, data=None, scenario="unknown",
                     ) + "\n",
                     encoding="utf-8",
                 )
-            except Exception:
-                # Artifact errors must not hide the original mismatch.
-                pass
+            except Exception as artifact_error:
+                # Keep the original mismatch and report the artifact problem.
+                exc.add_note(f"Failure artifact could not be saved: {artifact_error}")
         raise
 
 
@@ -345,7 +350,7 @@ def altered_equity(outcome):
 
 @settings(deadline=None)
 @given(data=ohlc_data(), strategy=st.sampled_from(STRATEGIES))
-def test_python_matches_python(data, strategy):
+def test_python_matches_python(data, strategy, request):
     options = {"cash": 10000, "commission": 0.001, "finalize_trades": True}
     left = run_python(data, strategy, options)
     right = run_python(data, strategy, options)
@@ -353,8 +358,12 @@ def test_python_matches_python(data, strategy):
     assert_equivalent(
         left, right, data=data, scenario=strategy.__name__,
         options=options, artifact_dir=os.environ.get("DIFF_FAILURE_DIR"),
-        seed=20261125,
-        hypothesis_settings={"max_examples": 25, "deadline": None},
+        seed=request.config.getoption("--hypothesis-seed", default=None),
+        hypothesis_settings={
+            "profile": settings.get_current_profile_name(),
+            "max_examples": settings.default.max_examples,
+            "deadline": None,
+        },
         strategy_params={},
     )
 
@@ -653,7 +662,7 @@ def test_exception_stage_comparison():
             compare_outcomes(expected, actual)
 
 
-def test_failure_artifacts_are_unique_and_reproducible(tmp_path):
+def test_failure_artifacts_are_unique_and_reproducible(tmp_path, monkeypatch):
     data = pd.DataFrame(
         {"Open": [100.], "High": [101.], "Low": [99.], "Close": [100.]},
         index=pd.date_range("2024-01-01", periods=1),
@@ -677,6 +686,24 @@ def test_failure_artifacts_are_unique_and_reproducible(tmp_path):
                 artifact_dir=tmp_path,
             )
 
+    # Repeated failures in one test overwrite the same artifact.
+    assert len(list(tmp_path.glob("failure-*.json"))) == 1
+    assert len(list(tmp_path.glob("failing_ohlc-*.csv"))) == 1
+
+    # A different pytest test keeps its own artifact.
+    monkeypatch.setenv(
+        "PYTEST_CURRENT_TEST",
+        "backtesting/test/test_differential.py::other_test (call)",
+    )
+    with pytest.raises(AssertionError, match="result"):
+        assert_equivalent(
+            Outcome(result=1.0),
+            Outcome(result=2.0),
+            data=data,
+            scenario="AnotherTest",
+            artifact_dir=tmp_path,
+        )
+
     metadata_files = list(tmp_path.glob("failure-*.json"))
     csv_files = list(tmp_path.glob("failing_ohlc-*.csv"))
     assert len(metadata_files) == 2
@@ -684,11 +711,12 @@ def test_failure_artifacts_are_unique_and_reproducible(tmp_path):
 
     for path in metadata_files:
         metadata = json.loads(path.read_text())
-        assert metadata["seed"] == 20261125
-        assert metadata["hypothesis_settings"]["max_examples"] == 25
-        assert metadata["strategy_params"]["period"] == 10
-        assert metadata["reproduce_failure"] == "example-blob"
-        assert "commission" in metadata["options"]
+        if metadata["scenario"] == "CallableCommission":
+            assert metadata["seed"] == 20261125
+            assert metadata["hypothesis_settings"]["max_examples"] == 25
+            assert metadata["strategy_params"]["period"] == 10
+            assert metadata["reproduce_failure"] == "example-blob"
+            assert "commission" in metadata["options"]
         assert Path(tmp_path / metadata["input_csv"]).exists()
 
 
