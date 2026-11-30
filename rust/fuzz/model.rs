@@ -122,10 +122,10 @@ pub fn check(data: &[u8]) {
 
         let mut expected_queue = Vec::new();
         for &market in &markets {
-            expected_queue.push(broker.submit_order(market, None, None, None, None).unwrap());
+            expected_queue.push(broker.submit_order(market as f64, None, None, None, None).unwrap());
         }
         for &id in &closes {
-            broker.submit_close(id).unwrap();
+            broker.submit_close(id, 1.0).unwrap();
         }
         let before = broker.pending_orders();
         assert_eq!(

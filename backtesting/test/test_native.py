@@ -327,28 +327,8 @@ class TestNativeBuild(unittest.TestCase):
             def init(self):
                 self.buy(**self.order_args)
 
-        for args in ({'size': .5}, {'size': 2 ** 53 + 2}):
-            with self.subTest(args=args):
-                with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'orders'):
-                    Backtest(GOOG.iloc[:5], Submit, engine='rust').run(order_args=args)
-
-        class UnsupportedAction(NoOp):
-            action = None
-
-            def init(self):
-                self.buy(size=2)
-
-            def next(self):
-                self.action(self)
-
-        for action, message in (
-            (lambda s: s.trades[0].close(.5), 'partial closes'),
-            (lambda s: s.sell(size=1), 'partial closes'),
-            (lambda s: s.buy(size=10_000), 'insufficient margin'),
-        ):
-            with self.subTest(message=message):
-                with self.assertRaisesRegex(UnsupportedEngineFeatureError, message):
-                    Backtest(GOOG.iloc[:5], UnsupportedAction, engine='rust').run(action=action)
+        with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'orders'):
+            Backtest(GOOG.iloc[:5], Submit, engine='rust').run(order_args={'size': 2 ** 53 + 2})
 
         with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'representable as float64'):
             data = GOOG.iloc[:5].copy()
@@ -660,3 +640,151 @@ class TestNativeOrderMatching(unittest.TestCase):
         stats, notices = self.run_case(data, BuyStopLimit)
         self.assertEqual(stats['_trades'].EntryBar.tolist(), [4])
         self.assertEqual(notices, [])
+
+
+class TestNativePositionAccounting(unittest.TestCase):
+    def compare_accounting(self, data, strategy, **kwargs):
+        expected, actual = [Backtest(data, strategy, engine=e, finalize_trades=True, **kwargs).run()
+                            for e in ('python', 'rust')]
+        assert_frame_equal(actual['_trades'], expected['_trades'], check_exact=True)
+        assert_frame_equal(actual['_equity_curve'], expected['_equity_curve'], check_exact=True)
+        for name in ('Equity Final [$]', 'Commissions [$]'):
+            if name in expected:
+                self.assertEqual(actual[name], expected[name])
+        return actual
+
+    def test_relative_entry_and_half_close_rounding(self):
+        class Relative(NoOp):
+            def next(self):
+                if len(self.data) == 2:
+                    assert self.buy(size=.5).size == .5
+                elif len(self.data) == 3:
+                    self.trades[0].close(.5)
+
+        result = self.compare_accounting(order_feed(FLAT_BAR, FLAT_BAR, FLAT_BAR), Relative, cash=1000)
+        self.assertEqual(result['_trades'].Size.tolist(), [2., 3.])
+        self.assertEqual(result['_trades'].ExitBar.tolist(), [3, 5])
+
+    def test_fractional_size_includes_fixed_fee_and_float_floor_division(self):
+        class Relative(NoOp):
+            def init(self):
+                self.buy(size=.5)
+
+        flat_data = order_feed(FLAT_BAR)
+        result = self.compare_accounting(flat_data, Relative, cash=10_000, commission=(100, 0))
+        self.assertEqual(result['_trades'].Size.tolist(), [16])
+        tiny_data = flat_data / 1000
+        result = self.compare_accounting(tiny_data, Relative, cash=2)
+        self.assertEqual(result['_trades'].Size.tolist(), [9])
+
+    def test_partial_fifo_preserves_trade_and_resizes_linked_orders(self):
+        class PartialFIFO(NoOp):
+            def init(self):
+                self.buy(size=2, tag='first')
+                self.buy(size=5, sl=90, tp=110, tag='second')
+
+            def next(self):
+                if len(self.data) == 2:
+                    self.remainder = self.trades[1]
+                    self.sell(size=4)
+                elif len(self.data) == 3:
+                    assert self.trades == (self.remainder,)
+                    assert self.remainder.size == 3
+                    assert tuple((o.size, o.sl, o.tp, o.is_contingent) for o in self.orders) == (
+                        (-3, None, None, True), (-3, None, None, True))
+
+        result = self.compare_accounting(order_feed(FLAT_BAR, FLAT_BAR), PartialFIFO,
+                                         cash=10_000, commission=(10, .01))
+        trades = result['_trades']
+        self.assertEqual(trades.Size.tolist(), [2, 2, 3])
+        self.assertEqual(trades.Tag.tolist(), ['first', 'second', 'second'])
+        self.assertEqual(trades.SL.iloc[-1], 90)
+        self.assertEqual(trades.TP.iloc[-1], 110)
+        self.assertTrue(trades.SL.iloc[:2].isna().all())
+        self.assertTrue(trades.TP.iloc[:2].isna().all())
+
+    def test_funding_warnings_preserve_observable_queue_until_delivery(self):
+        class Rejection(NoOp):
+            instance = None
+            requested_size = .001
+
+            def init(self):
+                type(self).instance = self
+
+            def next(self):
+                if len(self.data) == 2:
+                    self.order = self.buy(size=self.requested_size)
+
+        for kind, size in (('relative-sized order', .001), ('order', 11)):
+            for engine in ('python', 'rust'):
+                with self.subTest(engine=engine, size=size):
+                    seen = []
+
+                    def warning_handler(message, category, *args, **kwargs):
+                        strategy = Rejection.instance
+                        seen.append((str(message), category, tuple(o.size for o in strategy.orders),
+                                     strategy.equity, strategy._broker.margin_available))
+
+                    run = Backtest(order_feed(FLAT_BAR, FLAT_BAR), Rejection, cash=1000,
+                                   engine=engine).run
+                    with warnings.catch_warnings():
+                        warnings.simplefilter('always', UserWarning)
+                        warnings.showwarning = warning_handler
+                        stats = run(requested_size=size)
+                    message = (f'time=2: Broker canceled the {kind} due to insufficient margin '
+                               '(equity=1000.00, margin_available=1000.00).')
+                    self.assertEqual(seen, [(message, UserWarning, (size,), 1000., 1000.)])
+                    self.assertEqual(stats['# Trades'], 0)
+                    self.assertEqual(stats['_strategy'].orders, ())
+
+                    with warnings.catch_warnings():
+                        warnings.simplefilter('error', UserWarning)
+                        with self.assertRaisesRegex(UserWarning, 'insufficient margin'):
+                            run(requested_size=size)
+                    self.assertEqual(Rejection.instance.orders, (Rejection.instance.order,))
+
+    def test_unfunded_reversal_closes_fifo_trades_before_warning(self):
+        class Reverse(NoOp):
+            instance = None
+
+            def init(self):
+                type(self).instance = self
+                self.buy(size=5, tag='entry')
+
+            def next(self):
+                if len(self.data) == 2:
+                    self.sell(size=20, tag='reversal')
+
+        for engine in ('python', 'rust'):
+            with self.subTest(engine=engine):
+                seen = []
+
+                def warning_handler(message, category, *args, **kwargs):
+                    strategy = Reverse.instance
+                    seen.append((category, tuple(o.tag for o in strategy.orders),
+                                 tuple(t.tag for t in strategy.closed_trades), strategy.position.size))
+
+                with warnings.catch_warnings():
+                    warnings.simplefilter('always', UserWarning)
+                    warnings.showwarning = warning_handler
+                    result = Backtest(order_feed(FLAT_BAR), Reverse, cash=1000, engine=engine).run()
+                self.assertEqual(seen, [(UserWarning, ('reversal',), ('entry',), 0)])
+                self.assertEqual(result['_trades'].Size.tolist(), [5])
+                self.assertFalse(Reverse.instance.orders)
+
+    def test_fifo_after_explicit_partial_close_preserves_python_size_type(self):
+        class MixedClose(NoOp):
+            def init(self):
+                self.buy(size=2)
+                self.buy(size=5)
+
+            def next(self):
+                if len(self.data) == 2:
+                    self.trades[0].close(.5)
+                elif len(self.data) == 3:
+                    self.sell(size=3)
+                elif len(self.data) == 4:
+                    assert self.trades[0].size == 3 and isinstance(self.trades[0].size, float)
+
+        stats = self.compare_accounting(order_feed(FLAT_BAR, FLAT_BAR), MixedClose)
+        self.assertEqual(stats['_trades'].Size.tolist(), [1., 1., 2., 3.])

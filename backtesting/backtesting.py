@@ -1172,7 +1172,8 @@ class _RustTrade(Trade):
 
     @property
     def size(self):
-        return self._broker._core.trade_source(self._id)[0]
+        size = self._broker._core.trade_source(self._id)[0]
+        return float(size) if self._broker._core.trade_size_is_float(self._id) else size
 
     @property
     def exit_price(self):
@@ -1201,9 +1202,7 @@ class _RustTrade(Trade):
 
     def close(self, portion: float = 1.):
         assert 0 < portion <= 1, "portion must be a fraction between 0 and 1"
-        if portion != 1:
-            raise UnsupportedEngineFeatureError("Rust broker does not support partial closes")
-        self._broker._core.submit_close(self._id)
+        self._broker._core.submit_close(self._id, portion)
 
     @property
     def sl(self):
@@ -1331,6 +1330,10 @@ class _RustBroker:
         return self._core.equity(self.last_price)
 
     @property
+    def margin_available(self):
+        return self._core.margin_available(self.last_price)
+
+    @property
     def _cash(self) -> float:
         return self._core.cash
 
@@ -1339,7 +1342,16 @@ class _RustBroker:
         return self._core.equity_curve
 
     def next(self):
-        self._core.step(len(self._data) - 1, self._warn_contingent)
+        self._core.step(len(self._data) - 1, self._warn_step)
+
+    def _warn_step(self, kind):
+        if kind == 'contingent':
+            self._warn_contingent()
+        else:
+            warnings.warn(
+                f'time={len(self._data) - 1}: Broker canceled the {kind} due to insufficient margin '
+                f'(equity={self.equity:.2f}, margin_available={self.margin_available:.2f}).',
+                UserWarning)
 
     def _warn_contingent(self):
         warnings.warn(
@@ -1358,8 +1370,8 @@ class _RustBroker:
         size = float(size)
         if np.isfinite(size) and abs(size) >= 1 and not size.is_integer():
             raise ValueError("Order size must be a whole number of units")
-        if not size.is_integer() or abs(size) > 2 ** 53:
-            raise UnsupportedEngineFeatureError("Rust broker supports only integer orders up to 2**53 units")
+        if not np.isfinite(size) or abs(size) > 2 ** 53:
+            raise UnsupportedEngineFeatureError("Rust broker supports orders up to 2**53 units")
         assert size != 0, size
         stop = stop and float(stop)
         limit = limit and float(limit)
@@ -1371,7 +1383,7 @@ class _RustBroker:
                 raise ValueError(f"Long orders require: SL ({sl}) < LIMIT ({reference}) < TP ({tp})")
         elif not (tp or -np.inf) < reference < (sl or np.inf):
             raise ValueError(f"Short orders require: TP ({tp}) < LIMIT ({reference}) < SL ({sl})")
-        order_id = self._core.submit_order(int(size), limit, stop, sl, tp)
+        order_id = self._core.submit_order(size, limit, stop, sl, tp)
         self._tags[order_id] = tag
         # Python keeps false-valued scalar types instead of applying float().
         for field, price in enumerate((limit, stop, sl, tp)):

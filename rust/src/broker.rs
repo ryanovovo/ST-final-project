@@ -13,6 +13,19 @@ pub enum BrokerError {
     Assertion(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Warning {
+    Contingent,
+    RelativeOrderInsufficientMargin,
+    OrderInsufficientMargin,
+}
+
+enum FillOutcome {
+    Opened,
+    Closed,
+    Rejected(Warning),
+}
+
 #[derive(Debug)]
 pub struct Step {
     bar: Bar,
@@ -31,7 +44,7 @@ struct OrderPrices {
 
 #[derive(Clone, Copy)]
 struct Order {
-    size: i64,
+    size: f64,
     parent_trade: Option<TradeId>,
     prices: OrderPrices,
 }
@@ -58,7 +71,7 @@ fn set_price(price: Option<f64>) -> Option<f64> {
 
 impl Order {
     fn match_bar(&mut self, bar: Bar) -> Option<Fill> {
-        let long = self.size > 0;
+        let long = self.size > 0.0;
         let stop = set_price(self.prices.stop);
         let limit = set_price(self.prices.limit);
         if let Some(stop) = stop {
@@ -112,6 +125,7 @@ impl Order {
 
 struct Trade {
     size: i64,
+    size_is_float: bool,
     order_id: OrderId,
     entry_price: f64,
     entry_bar: usize,
@@ -174,13 +188,17 @@ impl Broker {
 
     pub fn submit_order(
         &mut self,
-        size: i64,
+        size: f64,
         limit: Option<f64>,
         stop: Option<f64>,
         sl: Option<f64>,
         tp: Option<f64>,
     ) -> Result<OrderId, BrokerError> {
-        if size == 0 || size.unsigned_abs() > (1 << 53) {
+        if size == 0.0
+            || !size.is_finite()
+            || size.abs() > (1_u64 << 53) as f64
+            || (size.abs() >= 1.0 && size.fract() != 0.0)
+        {
             return Err(BrokerError::InvalidValue("invalid order size"));
         }
         Ok(self.enqueue(
@@ -198,11 +216,15 @@ impl Broker {
         ))
     }
 
-    pub fn submit_close(&mut self, trade_id: TradeId) -> Result<(), BrokerError> {
-        let size = -self.get_trade(trade_id)?.size;
+    pub fn submit_close(&mut self, trade_id: TradeId, portion: f64) -> Result<(), BrokerError> {
+        let size = self.get_trade(trade_id)?.size as f64;
+        let close_size = (size.abs() * portion)
+            .round_ties_even()
+            .max(1.0)
+            .copysign(-size);
         self.enqueue(
             Order {
-                size,
+                size: close_size,
                 parent_trade: Some(trade_id),
                 prices: OrderPrices::default(),
             },
@@ -260,7 +282,7 @@ impl Broker {
         self.closed.clone()
     }
 
-    pub fn order(&self, id: OrderId) -> Result<(i64, Option<TradeId>), BrokerError> {
+    pub fn order(&self, id: OrderId) -> Result<(f64, Option<TradeId>), BrokerError> {
         let order = self
             .orders
             .get(id)
@@ -288,6 +310,10 @@ impl Broker {
             trade.entry_bar,
             trade.order_id,
         ))
+    }
+
+    pub fn trade_size_is_float(&self, id: TradeId) -> Result<bool, BrokerError> {
+        Ok(self.get_trade(id)?.size_is_float)
     }
 
     pub fn trade_exit(
@@ -344,6 +370,13 @@ impl Broker {
         self.cash + self.position_pl(close)
     }
 
+    pub fn margin_available(&self, close: f64) -> f64 {
+        let margin_used = self.active_trades_iter().fold(0.0, |total, trade| {
+            total + trade.size.unsigned_abs() as f64 * close
+        });
+        (self.equity(close) - margin_used).max(0.0)
+    }
+
     pub fn begin_step(&self, index: usize) -> Result<Step, BrokerError> {
         let bar = *self
             .bars
@@ -365,11 +398,13 @@ impl Broker {
     }
 
     /// Process orders until the bar is complete or a warning must be delivered.
-    pub fn advance(&mut self, step: &mut Step) -> Result<Option<OrderId>, BrokerError> {
+    pub fn advance(&mut self, step: &mut Step) -> Result<Option<(OrderId, Warning)>, BrokerError> {
         loop {
             for id in step.orders.by_ref() {
-                if self.process_order(id, step.bar, step.index, &mut step.reprocess)? {
-                    return Ok(Some(id));
+                if let Some(warning) =
+                    self.process_order(id, step.bar, step.index, &mut step.reprocess)?
+                {
+                    return Ok(Some((id, warning)));
                 }
             }
             if !step.reprocess {
@@ -388,7 +423,7 @@ impl Broker {
         Ok(None)
     }
 
-    /// Remove a parent order once the caller delivered its warning successfully.
+    /// Remove the queued order once the caller delivered its warning successfully.
     pub fn finish_warned_order(&mut self, id: OrderId) -> Result<(), BrokerError> {
         self.remove_pending(id)
     }
@@ -440,7 +475,7 @@ impl Broker {
         };
         let id = self.enqueue(
             Order {
-                size: -self.trades[trade_id].size,
+                size: -(self.trades[trade_id].size as f64),
                 parent_trade: Some(trade_id),
                 prices,
             },
@@ -460,12 +495,12 @@ impl Broker {
         bar: Bar,
         index: usize,
         reprocess: &mut bool,
-    ) -> Result<bool, BrokerError> {
+    ) -> Result<Option<Warning>, BrokerError> {
         if !self.pending.contains(&id) {
-            return Ok(false);
+            return Ok(None);
         }
         let Some(fill) = self.orders[id].match_bar(bar) else {
-            return Ok(false);
+            return Ok(None);
         };
         let order = self.orders[id];
         if let Some(trade_id) = order.parent_trade {
@@ -473,7 +508,13 @@ impl Broker {
             let triggered_sl = trade.sl == Some(id);
             let contingent = triggered_sl || trade.tp == Some(id);
             if trade.exit.is_none() {
-                self.close_trade(trade_id, fill.price, index, fill.at_open)?;
+                let close_units = trade.size.unsigned_abs().min(order.size.abs() as u64);
+                let reduction = if order.size < 0.0 {
+                    -(close_units as i64)
+                } else {
+                    close_units as i64
+                };
+                self.reduce_trade(trade_id, reduction, true, fill, index)?;
                 if triggered_sl {
                     // Preserve the submitted SL in the closed-trade result and held proxies.
                     self.orders[id].prices.stop = fill.stop;
@@ -484,14 +525,18 @@ impl Broker {
             if !contingent {
                 self.remove_pending(id)?;
             }
-            return Ok(false);
+            return Ok(None);
         }
 
-        if self.fill_order(id, fill.price, bar.close, index, fill.at_open)? {
+        let outcome = self.fill_order(id, fill, bar.close, index)?;
+        if let FillOutcome::Rejected(warning) = outcome {
+            return Ok(Some(warning));
+        }
+        if matches!(outcome, FillOutcome::Opened) {
             let sl = set_price(order.prices.sl);
             let tp = set_price(order.prices.tp);
             if sl.is_some() || tp.is_some() {
-                let directional_touch = if order.size > 0 {
+                let directional_touch = if order.size > 0.0 {
                     tp.is_some_and(|tp| tp <= bar.high) && sl.unwrap_or(f64::NEG_INFINITY) < bar.low
                 } else {
                     tp.is_some_and(|tp| tp >= bar.low) && sl.unwrap_or(f64::INFINITY) > bar.high
@@ -504,12 +549,12 @@ impl Broker {
                     .any(|p| bar.low <= p && p <= bar.high)
                 {
                     // The Python warning precedes removal of the parent order.
-                    return Ok(true);
+                    return Ok(Some(Warning::Contingent));
                 }
             }
         }
         self.remove_pending(id)?;
-        Ok(false)
+        Ok(None)
     }
 
     fn get_trade(&self, id: TradeId) -> Result<&Trade, BrokerError> {
@@ -522,59 +567,75 @@ impl Broker {
         self.active.iter().map(|&id| &self.trades[id])
     }
 
-    fn commission(&self, size: i64, price: f64) -> f64 {
-        self.fixed_commission + size.unsigned_abs() as f64 * price * self.relative_commission
+    fn commission(&self, size: f64, price: f64) -> f64 {
+        self.fixed_commission + size.abs() * price * self.relative_commission
     }
 
     fn fill_order(
         &mut self,
         id: OrderId,
-        price: f64,
+        fill: Fill,
         close: f64,
         bar: usize,
-        at_open: bool,
-    ) -> Result<bool, BrokerError> {
+    ) -> Result<FillOutcome, BrokerError> {
         let size = self.orders[id].size;
-        let adjusted = price * (1.0 + self.spread.copysign(size as f64));
-        let unit_cost = adjusted + self.commission(size, price) / size.unsigned_abs() as f64;
+        let adjusted = fill.price * (1.0 + self.spread.copysign(size));
+        let unit_cost = adjusted + self.commission(size, fill.price) / size.abs();
+        let mut remaining = if size.abs() < 1.0 {
+            let budget = self.margin_available(close) * size.abs();
+            // NumPy's floating floor division uses the remainder to select the
+            // quotient. floor(budget / unit_cost) can round up at a boundary.
+            let rem = budget % unit_cost;
+            let mut div = (budget - rem) / unit_cost;
+            if rem != 0.0 && rem.is_sign_negative() != unit_cost.is_sign_negative() {
+                div -= 1.0;
+            }
+            let mut quotient = div.floor();
+            if div - quotient > 0.5 {
+                quotient += 1.0;
+            }
+            if !quotient.is_finite() || quotient.abs() > (1_u64 << 53) as f64 {
+                return Err(BrokerError::Unsupported(
+                    "relative order resolves outside the supported unit range",
+                ));
+            }
+            if quotient == 0.0 {
+                return Ok(FillOutcome::Rejected(
+                    Warning::RelativeOrderInsufficientMargin,
+                ));
+            }
+            quotient.copysign(size) as i64
+        } else {
+            size as i64
+        };
 
-        // All active trades point in one direction. Identify whole trades to offset before
-        // changing the account, so an order requiring a partial close fails without fills.
-        let mut remaining = size;
-        let mut offset_count = 0;
-        for trade in self.active_trades_iter() {
-            if remaining == 0 || remaining.signum() == trade.size.signum() {
+        // All active trades point in one direction with hedging disabled.
+        let mut remaining_is_float = false;
+        while let Some(&trade_id) = self.active.first() {
+            let trade = &self.trades[trade_id];
+            let trade_size = trade.size;
+            if remaining == 0 || remaining.signum() == trade_size.signum() {
                 break;
             }
-            if remaining.unsigned_abs() < trade.size.unsigned_abs() {
-                return Err(BrokerError::Unsupported(
-                    "Rust broker does not support partial closes",
-                ));
+            if remaining.unsigned_abs() < trade_size.unsigned_abs() {
+                self.reduce_trade(trade_id, remaining, remaining_is_float, fill, bar)?;
+                remaining = 0;
+            } else {
+                remaining_is_float |= trade.size_is_float;
+                self.close_trade(trade_id, fill.price, bar, fill.at_open)?;
+                remaining += trade_size;
             }
-            remaining += trade.size;
-            offset_count += 1;
         }
 
-        for _ in 0..offset_count {
-            self.close_trade(self.active[0], price, bar, at_open)?;
+        if remaining.unsigned_abs() as f64 * unit_cost > self.margin_available(close) {
+            return Ok(FillOutcome::Rejected(Warning::OrderInsufficientMargin));
         }
-
         if remaining != 0 {
-            // The first batch only supports margin=1 and orders that pass its funding check.
-            let margin_used = self.active_trades_iter().fold(0.0, |total, trade| {
-                total + trade.size.unsigned_abs() as f64 * close
-            });
-            let margin_available = (self.equity(close) - margin_used).max(0.0);
-            if remaining.unsigned_abs() as f64 * unit_cost > margin_available {
-                return Err(BrokerError::Unsupported(
-                    "Rust broker does not support insufficient margin",
-                ));
-            }
-
-            self.cash -= self.commission(remaining, adjusted);
+            self.cash -= self.commission(remaining as f64, adjusted);
             let trade_id = self.trades.len();
             self.trades.push(Trade {
                 size: remaining,
+                size_is_float: remaining_is_float,
                 order_id: id,
                 entry_price: adjusted,
                 entry_bar: bar,
@@ -591,8 +652,45 @@ impl Broker {
             if let Some(sl) = set_price(prices.sl) {
                 self.add_contingent(trade_id, true, sl)?;
             }
+            return Ok(FillOutcome::Opened);
         }
-        Ok(remaining != 0)
+        Ok(FillOutcome::Closed)
+    }
+
+    fn reduce_trade(
+        &mut self,
+        id: TradeId,
+        reduction: i64,
+        reduction_is_float: bool,
+        fill: Fill,
+        bar: usize,
+    ) -> Result<(), BrokerError> {
+        let trade = &mut self.trades[id];
+        let remaining = trade.size + reduction;
+        if remaining == 0 {
+            return self.close_trade(id, fill.price, bar, fill.at_open);
+        }
+
+        trade.size = remaining;
+        trade.size_is_float |= reduction_is_float;
+        for order in [trade.sl, trade.tp].into_iter().flatten() {
+            self.orders[order].size = -(remaining as f64);
+        }
+        let closed = Trade {
+            size: -reduction,
+            size_is_float: reduction_is_float,
+            order_id: trade.order_id,
+            entry_price: trade.entry_price,
+            entry_bar: trade.entry_bar,
+            exit: None,
+            sl: None,
+            tp: None,
+            commissions: 0.0,
+        };
+        let closed_id = self.trades.len();
+        self.trades.push(closed);
+        self.active.push(closed_id);
+        self.close_trade(closed_id, fill.price, bar, fill.at_open)
     }
 
     fn close_trade(
@@ -608,8 +706,8 @@ impl Broker {
             self.remove_pending(order)?;
         }
         let trade = &self.trades[id];
-        let exit_fee = self.commission(trade.size, price);
-        let entry_fee = self.commission(trade.size, trade.entry_price);
+        let exit_fee = self.commission(trade.size as f64, price);
+        let entry_fee = self.commission(trade.size as f64, trade.entry_price);
         self.cash += trade.gross_pl(price) - exit_fee;
 
         let trade = &mut self.trades[id];

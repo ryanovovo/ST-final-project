@@ -75,8 +75,7 @@ Unsupported settings such as callable commission, nondefault margin,
 Initial cash must be positive and finite, and spread must be between -1 and 1
 (exclusive). Unsupported actions raise the same exception when submitted or
 when first encountered during a broker step. These include
-proportional orders, sizes above
-2^53 units, partial closes, insufficient margin, bankruptcy, and market
+sizes above 2^53 units, bankruptcy, and market
 trading on bars with nonpositive open or close prices. Canceling a filled
 order raises `ValueError` at the call, as in the Python engine. The
 unsupported-feature exception is a subclass of `NotImplementedError`. An
@@ -97,7 +96,22 @@ uv run --no-sync python -m benchmarks.run_baseline --engine rust --workloads noo
 uv run --no-sync python -m unittest backtesting.test.test_native
 ```
 
+## Position accounting (#46, first tranche)
+
+Relative orders (`0 < abs(size) < 1`) size at fill time using the available
+margin and the cost of the submitted size, including fixed fees. FIFO netting
+can partially close a trade. `Trade.close(portion)` queues a partial close
+using Python's ties-to-even rounding and a minimum of one unit. A partial close
+resizes attached SL/TP orders and keeps the remaining trade's identity.
+
+Orders that cannot fund a single unit or their residual position emit the
+corresponding Python `UserWarning`. A warning handler sees the queued order
+before removal and sees any FIFO closes that already occurred. Non-default
+leverage, hedging, exclusive orders, trade-on-close and bankruptcy remain
+outside this tranche.
+
 ## Rust tests and fuzzing (#42, #89)
+
 
 The Python extension, Rust integration tests and fuzz target use the same
 broker in `src/broker.rs`. The tests and fuzz target disable Cargo's `python`
