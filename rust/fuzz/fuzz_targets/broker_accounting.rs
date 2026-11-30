@@ -29,6 +29,7 @@ fn bars(bytes: &[u8]) -> Vec<Bar> {
         .collect()
 }
 
+#[track_caller]
 fn assert_close(actual: f64, expected: f64) {
     assert!(actual.is_finite() && expected.is_finite());
     let tolerance = 1e-8 + 1e-12 * actual.abs().max(expected.abs());
@@ -39,7 +40,7 @@ fn assert_close(actual: f64, expected: f64) {
 }
 
 fuzz_target!(|data: &[u8]| {
-    let [settings, fees, input @ ..] = data else {
+    let [settings, relative_fee, fixed_fee, input @ ..] = data else {
         return;
     };
     let bars = bars(input);
@@ -52,8 +53,8 @@ fuzz_target!(|data: &[u8]| {
     // reversals are handled below without requiring partial FIFO closes.
     let initial_cash = 1_000_000.0;
     let spread = f64::from(*settings as i8) / 10_000.0;
-    let relative = f64::from(*fees as i8) / 10_000.0;
-    let fixed = f64::from(*fees >> 6) / 4.0;
+    let relative = f64::from(*relative_fee as i8) / 10_000.0;
+    let fixed = f64::from(*fixed_fee % 8) / 4.0;
     let fee = |size: i64, price: f64| fixed + size.unsigned_abs() as f64 * price * relative;
     let mut broker = Broker::new(initial_cash, bars.len(), spread, fixed, relative);
     broker
@@ -63,14 +64,14 @@ fuzz_target!(|data: &[u8]| {
         )
         .unwrap();
 
+    let mut expected_active: Vec<(usize, i64, usize)> = Vec::new();
+    let mut expected_closed = Vec::new();
+    let mut next_trade_id = 0;
+
     for (index, bar) in bars.iter().enumerate() {
         assert!(bar.low > 0.0 && bar.low <= bar.open.min(bar.close));
         assert!(bar.high >= bar.open.max(bar.close));
-        let before = broker.active_trades();
-        let size: i64 = before
-            .iter()
-            .map(|&id| broker.trade_source(id).unwrap().0)
-            .sum();
+        let size: i64 = expected_active.iter().map(|&(_, size, _)| size).sum();
         let direction = if size == 0 {
             if bar.commands[0] & 0x80 == 0 {
                 1
@@ -81,40 +82,130 @@ fuzz_target!(|data: &[u8]| {
             size.signum()
         };
         let units = |command| 1 + i64::from(command >> 4);
-        // Extra same-direction orders may share a bar. A reversal offsets
-        // the entire starting position, and only runs on its own bar.
-        let submitted_position = match bar.commands[0] % 4 {
-            0 => size,
+        let pick = usize::from(bar.commands[1]);
+        let mut closes = Vec::new();
+        let mut markets = Vec::new();
+        match bar.commands[0] % 8 {
+            0 => {}
             1 => {
-                let order = direction * units(bar.commands[0]);
-                broker.submit_order(order).unwrap();
-                let extra = if bar.commands[1] & 1 != 0 {
-                    let order = direction * units(bar.commands[1]);
-                    broker.submit_order(order).unwrap();
-                    order
-                } else {
-                    0
-                };
-                size + order + extra
+                markets.push(direction * units(bar.commands[0]));
+                markets.push(direction * units(bar.commands[1]));
             }
-            2 => {
-                for &id in before.iter().rev() {
-                    broker.submit_close(id).unwrap();
-                }
-                0
-            }
+            2 => closes.extend(expected_active.iter().map(|&(id, _, _)| id)),
             3 => {
-                let remainder = i64::from(bar.commands[1] % 17);
-                let order = -direction * (size.abs() + remainder);
+                let order = -direction * (size.abs() + i64::from(bar.commands[1] % 17));
                 if order != 0 {
-                    broker.submit_order(order).unwrap();
+                    markets.push(order);
                 }
-                size + order
             }
-            _ => unreachable!(),
-        };
+            4 if !expected_active.is_empty() => {
+                let count = 1 + pick % expected_active.len();
+                markets.push(
+                    -expected_active[..count]
+                        .iter()
+                        .map(|&(_, size, _)| size)
+                        .sum::<i64>(),
+                );
+            }
+            5 | 6 if !expected_active.is_empty() => {
+                let id = expected_active[pick % expected_active.len()].0;
+                closes.push(id);
+                if bar.commands[0] % 8 == 6 {
+                    closes.push(id);
+                }
+                // Without priority, this order also offsets the explicitly
+                // closed trade before its close instruction can be processed.
+                markets.push(-size);
+            }
+            _ => markets.push(direction * units(bar.commands[0])),
+        }
+
+        let mut expected_queue = Vec::new();
+        for &market in &markets {
+            expected_queue.push(broker.submit_order(market).unwrap());
+        }
+        for &id in &closes {
+            broker.submit_close(id).unwrap();
+        }
+        let before = broker.pending_orders();
+        assert_eq!(before.len(), markets.len() + closes.len());
+        let actual_queue: Vec<_> = before
+            .into_iter()
+            .map(|id| broker.order(id).unwrap().1)
+            .collect();
+        let expected_parents: Vec<_> = closes
+            .iter()
+            .rev()
+            .copied()
+            .map(Some)
+            .chain(markets.iter().map(|_| None))
+            .collect();
+        assert_eq!(
+            actual_queue, expected_parents,
+            "parent priority on bar {index}"
+        );
+        let actual_markets: Vec<_> = broker
+            .pending_orders()
+            .into_iter()
+            .skip(closes.len())
+            .collect();
+        assert_eq!(
+            actual_markets, expected_queue,
+            "market order sequence on bar {index}"
+        );
+
+        // Independent position model: explicit closes run in reverse
+        // submission order, then each market order offsets the oldest trades.
+        for id in closes.into_iter().rev() {
+            if let Some(offset) = expected_active
+                .iter()
+                .position(|&(trade, _, _)| trade == id)
+            {
+                expected_active.remove(offset);
+                expected_closed.push((id, index));
+            }
+        }
+        for mut remaining in markets {
+            while let Some(&(id, size, _)) = expected_active.first() {
+                if remaining == 0 || size.signum() == remaining.signum() {
+                    break;
+                }
+                assert!(
+                    remaining.abs() >= size.abs(),
+                    "generator requested a partial close"
+                );
+                remaining += size;
+                expected_active.remove(0);
+                expected_closed.push((id, index));
+            }
+            if remaining != 0 {
+                expected_active.push((next_trade_id, remaining, index));
+                next_trade_id += 1;
+            }
+        }
         broker.step(index).unwrap();
         assert!(broker.pending_orders().is_empty());
+        assert!(
+            broker
+                .active_trades()
+                .into_iter()
+                .eq(expected_active.iter().map(|&(id, _, _)| id)),
+            "active trades on bar {index}"
+        );
+        assert!(
+            broker
+                .closed_trades()
+                .into_iter()
+                .eq(expected_closed.iter().map(|&(id, _)| id)),
+            "closed FIFO order on bar {index}"
+        );
+        for &(id, size, entry) in &expected_active {
+            let actual = broker.trade_source(id).unwrap();
+            assert_eq!((actual.0, actual.2), (size, entry));
+        }
+        for &(id, exit) in &expected_closed {
+            assert_eq!(broker.trade_exit(id).unwrap().1, Some(exit));
+        }
 
         // Derive the account independently from the broker's trade ledger,
         // rather than calling its P/L, equity, commission or position helpers.
@@ -160,7 +251,13 @@ fuzz_target!(|data: &[u8]| {
             cash += units as f64 * (exit - entry) - expected_fee;
         }
         let equity = cash + unrealized;
-        assert_eq!(expected_size, i128::from(submitted_position));
+        assert_eq!(
+            expected_size,
+            expected_active
+                .iter()
+                .map(|&(_, size, _)| i128::from(size))
+                .sum::<i128>()
+        );
         assert_eq!(broker.position_size(), expected_size);
         assert_close(broker.cash(), cash);
         assert_close(broker.equity(bar.close), equity);

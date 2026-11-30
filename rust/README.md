@@ -85,13 +85,15 @@ with a C/C++ toolchain and nightly Rust:
 ```sh
 rustup toolchain install nightly --profile minimal
 cargo install cargo-fuzz --version 0.13.2 --locked
-cargo +nightly fuzz run --fuzz-dir rust/fuzz broker_accounting -- -max_total_time=60 -max_len=386 -seed=4242
+cargo +nightly fuzz run --fuzz-dir rust/fuzz broker_accounting -- -max_total_time=60 -max_len=387 -seed=4242
 ```
 
 The target generates 1–64 positive OHLC bars. It varies the spread, fixed and
 relative fees, and the sequence of integer market orders, whole-position FIFO
-reversals and explicit closes. It checks fill prices and accounting against
-the trade ledger after each step: position size, cash, total fees, unrealized
+reversals and explicit closes. It also mixes market and close orders,
+submits duplicate closes, and offsets a prefix of whole trades. A separate
+position model checks pending order priority, exact FIFO trade IDs, and
+entry and exit bars. It checks fill prices and accounting after each step: position size, cash, total fees, unrealized
 P&L, current equity and the recorded equity point. It also checks that trade
 IDs do not repeat and that market orders do not remain pending after a step.
 The size and cash bounds stay within the supported first-batch range. Expand
@@ -115,3 +117,16 @@ findings or assertion failures. On this host, installing cargo-fuzz took
 about 35 seconds and the first instrumented build took about 41 seconds.
 A warm rebuild took about 2 seconds. These measurements support a separate,
 cached Linux CI job with a 15–30 second execution budget.
+
+For a quick build or CI check without sanitizers, stable Rust can run the same
+target with `-s none`:
+
+```sh
+cargo +stable fuzz run --fuzz-dir rust/fuzz -s none broker_accounting -- -max_total_time=60 -max_len=387 -seed=4242
+```
+
+The updated target completed 352,211 inputs in 61 seconds on this path.
+Two fixed inputs also passed on the unchanged broker and failed when the
+broker was deliberately switched from FIFO to LIFO or when explicit closes
+were appended instead of given priority. Those checks exercise ordering
+separately from aggregate P&L and total position size.
