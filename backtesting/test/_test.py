@@ -15,7 +15,7 @@ from functools import partial
 from glob import glob
 from runpy import run_path
 from tempfile import NamedTemporaryFile, gettempdir
-from unittest import TestCase
+from unittest import TestCase, mock
 
 import numpy as np
 import pandas as pd
@@ -1028,6 +1028,28 @@ class TestOptimize(TestCase):
         with _tempfile() as f:
             bt.plot(filename=f, open_browser=False)
 
+    def test_optimize_warns_about_many_combinations(self):
+        # Coverage gap 1527->1528 (#32). The warning counts admissible combinations,
+        # so it is emitted for these 7 x 43 = 301 combinations, but not for 300 of them
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        OPT_PARAMS = {'fast': range(2, 9), 'slow': range(10, 53)}
+        grid = [(fast, slow) for fast in OPT_PARAMS['fast'] for slow in OPT_PARAMS['slow']]
+        self.assertEqual(len(grid), 301)
+
+        with self.assertWarnsRegex(UserWarning, r'^Searching for best of 301 configurations\.$'):
+            stats, heatmap = bt.optimize(**OPT_PARAMS, return_heatmap=True)
+        # It only warns; every combination is still searched, and the best one returned
+        self.assertEqual(heatmap.index.tolist(), grid)
+        self.assertEqual(heatmap.idxmax(), (stats._strategy.fast, stats._strategy.slow))
+        self.assertEqual(heatmap.max(), stats['SQN'])
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            _, heatmap = bt.optimize(**OPT_PARAMS, return_heatmap=True,
+                                     constraint=lambda p: (p.fast, p.slow) != (8, 52))
+        self.assertEqual([str(w.message) for w in caught if issubclass(w.category, UserWarning)], [])
+        self.assertEqual(heatmap.index.tolist(), grid[:-1])
+
     def test_method_sambo(self):
         bt = Backtest(GOOG.iloc[:100], SmaCross, finalize_trades=True)
         res, heatmap, sambo_results = bt.optimize(
@@ -1044,6 +1066,80 @@ class TestOptimize(TestCase):
         self.assertGreater(heatmap.min(), -2)
         self.assertEqual(-sambo_results.fun, heatmap.max())
         self.assertEqual(heatmap.index.tolist(), heatmap.dropna().index.unique().tolist())
+
+    def test_method_sambo_without_heatmap(self):
+        # Coverage gap 1626->1633 (#32)
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        OPT_PARAMS = dict(fast=range(2, 10), slow=range(10, 30), method='sambo',
+                          max_tries=10, random_state=0)
+        _, _, expected = bt.optimize(**OPT_PARAMS, return_heatmap=True, return_optimization=True)
+        expected_params = tuple(expected.x)
+
+        stats = bt.optimize(**OPT_PARAMS)
+        self.assertIsInstance(stats, pd.Series)
+        self.assertEqual((stats._strategy.fast, stats._strategy.slow), expected_params)
+
+        stats, result = bt.optimize(**OPT_PARAMS, return_optimization=True)
+        self.assertIsInstance(stats, pd.Series)
+        self.assertEqual((stats._strategy.fast, stats._strategy.slow), expected_params)
+        self.assertIs(type(result), type(expected))
+        np.testing.assert_array_equal(result.xv, expected.xv)
+        np.testing.assert_array_equal(result.funv, expected.funv)
+
+    def test_method_sambo_datetime_and_float_params(self):
+        # Coverage gaps 1582->1585 and 1589->1590 (#32). SAMBO doesn't support
+        # datetime64 and timedelta64, so their values are searched as integers in their
+        # unit (days here), and strategies get these integers, not dates (a TODO in
+        # `optimize`). Float values are searched as a continuous range
+        class S(Strategy):
+            hold = start = frac = None
+
+            def init(self):
+                pass
+
+            def next(self):
+                pass
+
+        import sambo
+        with mock.patch.object(sambo, 'minimize', wraps=sambo.minimize) as minimize:
+            stats, result = Backtest(SHORT_DATA, S).optimize(
+                hold=np.array([1, 3], dtype='timedelta64[D]'),
+                start=np.array(['2020-01-01', '2020-01-04'], dtype='datetime64[D]'),
+                frac=[.1, .9],
+                method='sambo', max_tries=8, random_state=0, return_optimization=True)
+        bounds = minimize.call_args.kwargs['bounds']
+        # The upper bound of integers is exclusive; 2020-01-01 is 18262 days since the epoch
+        self.assertEqual(bounds, [(1, 4), (18262, 18266), (.1, .9)])
+        # As plain integers; the comparison above would also pass with timedelta64[D] values
+        self.assertEqual(np.array(bounds[:2]).dtype.kind, 'i')
+
+        hold, start, frac = map(np.array, zip(*result.xv.tolist()))
+        self.assertEqual((hold.dtype.kind, start.dtype.kind, frac.dtype.kind), ('i', 'i', 'f'))
+        self.assertLessEqual(set(hold), {1, 2, 3})
+        self.assertLessEqual(set(start), {18262, 18263, 18264, 18265})
+        self.assertTrue(((frac >= .1) & (frac <= .9)).all())
+        self.assertFalse(np.isin(frac, [.1, .9]).all())  # Values in between are tried, too
+        self.assertEqual([stats._strategy.hold, stats._strategy.start, stats._strategy.frac],
+                         result.x.tolist())
+
+    def test_method_skopt_is_deprecated_alias_of_sambo(self):
+        # Coverage gap 1486->1487 (#32)
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        OPT_PARAMS = dict(fast=range(2, 10), slow=range(10, 30), max_tries=10, random_state=0,
+                          return_heatmap=True, return_optimization=True)
+        with self.assertWarnsRegex(DeprecationWarning,
+                                   r'^`Backtest\.optimize\(method="skopt"\)` is deprecated\. '
+                                   r'Use `method="sambo"`\.$') as cm:
+            # `return_optimization` is only valid with SAMBO, so the alias is resolved before that check
+            stats, heatmap, result = bt.optimize(method='skopt', **OPT_PARAMS)
+        self.assertEqual(cm.filename, __file__)  # Points at the caller
+
+        expected_stats, expected_heatmap, expected = bt.optimize(method='sambo', **OPT_PARAMS)
+        self.assertEqual(result.nfev, 10)
+        np.testing.assert_array_equal(result.xv, expected.xv)
+        pd.testing.assert_series_equal(heatmap, expected_heatmap)
+        self.assertEqual((stats._strategy.fast, stats._strategy.slow),
+                         (expected_stats._strategy.fast, expected_stats._strategy.slow))
 
     def test_max_tries(self):
         bt = Backtest(GOOG.iloc[:100], SmaCross)
@@ -1066,6 +1162,16 @@ class TestOptimize(TestCase):
         bt = Backtest(GOOG.iloc[:100], SmaCross)
         self.assertRaises(AttributeError, bt.optimize, foo=range(3))
         self.assertRaises(ValueError, bt.optimize, fast=[])
+
+    def test_optimize_invalid_method(self):
+        # Coverage gap 1640->1643 (#32)
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        for method in ('random', 'Grid', 'SAMBO', '', None):
+            with self.subTest(method=method):
+                with self.assertRaises(ValueError) as cm:
+                    bt.optimize(fast=[2], slow=[10], method=method)
+                self.assertEqual(str(cm.exception), f"Method should be 'grid' or 'sambo', not {method!r}")
+        self.assertIsNone(bt._results)  # Rejected before any run
 
     def test_optimize_no_trades(self):
         bt = Backtest(GOOG, SmaCross)
