@@ -1,9 +1,11 @@
+import _thread
 import inspect
 import multiprocessing as mp
 import os
 import pickle
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import warnings
@@ -2090,6 +2092,261 @@ class TestKnownBugs(TestCase):
 
         Backtest(data, S).run()
         self.assertEqual(seen, labels[1:].tolist())
+
+    @staticmethod
+    def _buy_and_hold_stats(rule):
+        """Stats of buying and holding GOOG resampled to `rule` bars."""
+        class BuyAndHold(Strategy):
+            def init(self):
+                pass
+
+            def next(self):
+                if not self.position:
+                    self.buy()
+
+        return Backtest(GOOG.resample(rule).agg(OHLCV_AGG).dropna(), BuyAndHold).run()
+
+    def test_annualized_return_standard_periods(self):
+        """
+        Preconditions of `test_annualized_return_nonstandard_periods`: on daily,
+        weekly and monthly bars, which are annualized right, the annualized return
+        of buying and holding is within a percentage point of its CAGR. They are
+        checked here, in a passing test, as a failed assertion in a test marked
+        `expectedFailure` would go unnoticed. This also guards a fix against
+        changing the results of these periods.
+
+        https://github.com/ryanovovo/ST-final-project/issues/16
+        """
+        for rule in ('D', 'W', 'ME'):
+            with self.subTest(rule=rule):
+                stats = self._buy_and_hold_stats(rule)
+                self.assertAlmostEqual(stats['Return (Ann.) [%]'], stats['CAGR [%]'], delta=1)
+
+    @unittest.expectedFailure
+    def test_annualized_return_nonstandard_periods(self):
+        """
+        Bars of periods other than 1, 7, 31 or 365 days are annualized as if 252 or 365 made a year.
+
+        This inflates the annualized return, and the volatility and ratios computed from it.
+        https://github.com/ryanovovo/ST-final-project/issues/16
+        """
+        for rule in ('2D', '2W', 'QE', '2QE'):
+            with self.subTest(rule=rule):
+                stats = self._buy_and_hold_stats(rule)
+                self.assertAlmostEqual(stats['Return (Ann.) [%]'], stats['CAGR [%]'], delta=1)
+
+    def test_random_ohlc_data_random_state_is_reproducible(self):
+        """
+        The same `random_state` gives the same data, and another one other data.
+        A counter-example to guard a fix of `test_random_ohlc_data_random_state_draws_differ`
+        against simply ignoring `random_state`.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        data = GOOG.iloc[:100]
+
+        def draws(random_state):
+            generator = random_ohlc_data(data, random_state=random_state)
+            return [next(generator) for _ in range(2)]
+
+        for draw, same_draw in zip(draws(1), draws(1)):
+            assert_frame_equal(draw, same_draw)
+        self.assertFalse(draws(1)[0].equals(draws(2)[0]))
+
+    @unittest.expectedFailure
+    def test_random_ohlc_data_random_state_draws_differ(self):
+        """
+        With a fixed `random_state`, `random_ohlc_data` yields the same data on every draw.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        generator = random_ohlc_data(GOOG.iloc[:100], random_state=1)
+        self.assertFalse(next(generator).equals(next(generator)))
+
+    @unittest.expectedFailure
+    def test_random_ohlc_data_frac(self):
+        """
+        `random_ohlc_data` raises `ValueError: Length mismatch` for any `frac` other
+        than 1, though the docs say that values greater than 1 oversample.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        data = GOOG.iloc[:100]
+        for frac in (.5, 2):
+            with self.subTest(frac=frac):
+                new_data = next(random_ohlc_data(data, frac=frac, random_state=0))
+                self.assertEqual(new_data.shape, (frac * len(data), len(data.columns)))
+
+    @unittest.expectedFailure
+    def test_FractionalBacktest_unsorted_data(self):
+        """
+        `FractionalBacktest` runs on its own copy of the data, which it doesn't
+        sort like `Backtest` does, so unsorted data is backtested in its given order.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        # As `TestBacktest.test_data_unsorted_index_is_sorted`
+        data = GOOG.iloc[:100]
+        expected = FractionalBacktest(data, SmaCross, fractional_unit=.01,
+                                      finalize_trades=True).run(fast=2, slow=5)
+
+        with self.assertWarnsRegex(UserWarning, 'not sorted in ascending order'):
+            bt = FractionalBacktest(data.iloc[::-1], SmaCross, fractional_unit=.01,
+                                    finalize_trades=True)
+        stats = bt.run(fast=2, slow=5)
+        self.assertEqual(stats['Start'], data.index[0])
+        self.assertEqual(stats['End'], data.index[-1])
+        assert_frame_equal(stats._trades, expected._trades)
+        assert_frame_equal(stats._equity_curve, expected._equity_curve)
+
+    @unittest.expectedFailure
+    def test_FractionalBacktest_without_volume(self):
+        """
+        `FractionalBacktest` raises `KeyError: 'Volume'` on data without
+        a `Volume` column, which `Backtest` takes as optional.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        data = GOOG.iloc[:100]
+        expected = FractionalBacktest(data, SmaCross, fractional_unit=.01,
+                                      finalize_trades=True).run(fast=2, slow=5)
+
+        stats = FractionalBacktest(data.drop(columns='Volume'), SmaCross, fractional_unit=.01,
+                                   finalize_trades=True).run(fast=2, slow=5)
+        assert_frame_equal(stats._trades, expected._trades)
+        assert_frame_equal(stats._equity_curve, expected._equity_curve)
+
+    @unittest.expectedFailure
+    def test_TrailingStrategy_atr_no_lookahead(self):
+        """
+        `TrailingStrategy` back-fills the ATR of its first `periods` bars, so
+        their trailing stop-loss is set from the ranges of bars still to come.
+
+        https://github.com/ryanovovo/ST-final-project/issues/36
+        """
+        n = 300
+        close = np.full(n, 1000.)
+
+        def stop_losses(spike):
+            """Stop-losses set on the bars before bar 50, which has a `spike` in its high."""
+            high = close + .5
+            high[50] += spike
+            df = pd.DataFrame({'Open': close, 'High': high, 'Low': close - .5, 'Close': close},
+                              index=pd.date_range('2020', periods=n))
+            sls = {}
+
+            class S(TrailingStrategy):
+                def next(self):
+                    super().next()
+                    if not self.position:
+                        self.buy(size=1)
+                    elif len(self.data) <= 50:
+                        sls[len(self.data) - 1] = self.trades[0].sl
+
+            Backtest(df, S).run()
+            return pd.Series(sls)
+
+        pd.testing.assert_series_equal(stop_losses(spike=500), stop_losses(spike=0))
+
+    @unittest.expectedFailure
+    def test_TrailingStrategy_long_sl_not_negative(self):
+        """
+        `TrailingStrategy` sets a long trade's stop-loss `n_atr` ATRs below the close,
+        which on volatile, low-priced data is negative and crashes `run()` with `AssertionError`.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/36
+        """
+        n = 300
+        close = 10 + np.sin(np.arange(n)) * .1
+        df = pd.DataFrame({'Open': close, 'High': close + 3, 'Low': close - 3, 'Close': close},
+                          index=pd.date_range('2020', periods=n))
+        sls = []
+
+        class S(TrailingStrategy):
+            def next(self):
+                super().next()
+                if not self.position:
+                    self.buy(size=1)
+                sls.extend(trade.sl for trade in self.trades)
+
+        Backtest(df, S).run()
+        self.assertTrue(sls)
+        self.assertTrue(all(sl is None or sl > 0 for sl in sls), sls)
+
+    @unittest.expectedFailure
+    def test_resample_apply_shallow_call_stack(self):
+        """
+        `resample_apply` looks for a calling `Strategy` up to four frames up the call stack,
+        and raises `AttributeError` when the stack is shallower, as when called from a function
+        at a script's module level.
+
+        https://github.com/ryanovovo/ST-final-project/issues/37
+        """
+        series = GOOG.Close.iloc[:100]
+        outcome = {}
+        done = threading.Event()
+
+        def shallow():
+            try:
+                outcome['result'] = resample_apply('W', SMA, series, 3)
+            except Exception as e:
+                outcome['error'] = e
+            finally:
+                done.set()
+
+        # A new low-level thread starts with an empty call stack, as a script's module level does
+        _thread.start_new_thread(shallow, ())
+        done.wait()
+        if 'error' in outcome:
+            raise outcome['error']
+        # Called deeper in the stack, here, it works
+        pd.testing.assert_series_equal(outcome['result'], resample_apply('W', SMA, series, 3))
+
+    @unittest.expectedFailure
+    def test_resample_apply_partial(self):
+        """
+        `resample_apply` names its wrapper after `func.__name__`, which a
+        `functools.partial` doesn't have, so it raises `AttributeError`.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/37
+        """
+        class S(Strategy):
+            def init(self):
+                self.sma = resample_apply('W', SMA, self.data.Close, 3)
+                self.sma_partial = resample_apply('W', partial(SMA, n=3), self.data.Close)
+
+            def next(self):
+                pass
+
+        stats = Backtest(GOOG.iloc[:100], S).run()
+        np.testing.assert_array_equal(stats._strategy.sma_partial, stats._strategy.sma)
+
+    @unittest.expectedFailure
+    def test_compute_stats_trades_equity_while_open(self):
+        """
+        `compute_stats(trades=...)` adds a trade's whole PnL to the equity on its entry bar,
+        so the equity curve and drawdowns don't follow the price while the trade is open.
+
+        https://github.com/ryanovovo/ST-final-project/issues/38
+        """
+        class OneTrade(Strategy):
+            def init(self):
+                pass
+
+            def next(self):
+                if len(self.data) == 10:
+                    self.buy(size=1)
+                if len(self.data) == 60:
+                    self.position.close()
+
+        data = GOOG.iloc[:100]
+        stats = Backtest(data, OneTrade).run()
+        # All trades, so the same statistics, as in `TestLib.test_compute_stats_without_trades`
+        same_stats = compute_stats(stats=stats, trades=stats._trades, data=data)
+        np.testing.assert_allclose(same_stats._equity_curve.Equity, stats._equity_curve.Equity)
+        self.assertAlmostEqual(same_stats['Max. Drawdown [%]'], stats['Max. Drawdown [%]'])
 
 
 class TestDocs(TestCase):
