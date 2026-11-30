@@ -1263,7 +1263,10 @@ class _RustBroker:
         prices = []
         for column in ('Open', 'High', 'Low', 'Close'):
             values = self._data.df[column].to_numpy()
-            if values.dtype.kind not in 'if' or (column in ('Open', 'Close') and values.dtype.itemsize != 8):
+            # NumPy compares a Python price to a narrower float scalar in the
+            # scalar's dtype. Widening the bar first can change a boundary hit.
+            needs_64_bits = values.dtype.kind == 'f' or column in ('Open', 'Close')
+            if values.dtype.kind not in 'if' or (needs_64_bits and values.dtype.itemsize != 8):
                 raise UnsupportedEngineFeatureError(
                     f"Rust broker does not support {column} dtype {values.dtype}"
                 )

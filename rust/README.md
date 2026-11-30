@@ -41,8 +41,13 @@ equity curve and statistics.
 
 The native broker copies OHLC arrays after `Strategy.init()`. The columns must
 contain finite values representable exactly as `float64`. Open and Close use
-`float64` or signed `int64`; High and Low also accept narrower signed integer and
-floating-point dtypes. No-order backtests accept negative prices and `High < Low`.
+`float64` or signed `int64`; High and Low also accept narrower signed integer
+dtypes. All floating-point columns must use `float64`. NumPy can compare a
+Python order price with a float32 bar using float32 precision, so widening the
+bar before comparing can change whether a boundary price matches. The Rust
+engine rejects narrower floating-point columns with
+`UnsupportedEngineFeatureError`. No-order backtests accept negative prices and
+`High < Low`.
 Bars with pending orders or open positions require positive open and close prices.
 Changing market prices during `Strategy.next()` is outside the native broker's
 data contract.
@@ -147,3 +152,8 @@ Two fixed inputs also passed on the unchanged broker and failed when the
 broker was deliberately switched from FIFO to LIFO or when explicit closes
 were appended instead of given priority. Those checks exercise ordering
 separately from aggregate P&L and total position size.
+
+The 80,200-input smoke run on the conditional-order implementation reused the
+market-order generator. It checked that the updated broker continues to handle
+market orders and accounting under fuzzing. Limit, stop and SL/TP matching are
+covered by the fixed Python/Rust cases in `test_native.py`.

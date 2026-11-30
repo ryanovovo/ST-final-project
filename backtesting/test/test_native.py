@@ -611,3 +611,34 @@ class TestNativeOrderMatching(unittest.TestCase):
                 self.assertEqual((trade.EntryPrice, trade.ExitPrice), prices)
                 self.assertEqual(results['_strategy'].order_snapshots[3], ())
                 self.assertEqual(notices, [])
+
+    def test_float32_high_and_low_are_rejected_before_matching(self):
+        class StopEntry(NoOp):
+            def next(self):
+                if len(self.data) == 3:
+                    self.buy(size=1, stop=105.1)
+
+        class StopLoss(NoOp):
+            def next(self):
+                if len(self.data) == 3:
+                    self.buy(size=1, sl=95.3)
+
+        cases = (
+            ('High', StopEntry, order_feed((100, 105.1, 99, 104), FLAT_BAR), 'EntryBar', 3),
+            ('Low', StopLoss, order_feed(FLAT_BAR, (100, 101, 95.3, 100), FLAT_BAR), 'ExitBar', 4),
+        )
+        for column, strategy, data, field, matching_bar in cases:
+            with self.subTest(column=column):
+                data[column] = data[column].astype('float32')
+                stats = Backtest(data, strategy, finalize_trades=True).run()
+                self.assertEqual(stats['_trades'][field].tolist(), [matching_bar])
+                with self.assertRaisesRegex(UnsupportedEngineFeatureError, f'{column} dtype float32'):
+                    Backtest(data, strategy, engine='rust', finalize_trades=True).run()
+
+    def test_narrow_signed_integer_high_and_low_remain_supported(self):
+        data = order_feed((110, 112, 103, 108), (103, 105, 101, 103), FLAT_BAR)
+        data['High'] = data.High.astype('int16')
+        data['Low'] = data.Low.astype('int32')
+        stats, notices = self.run_case(data, BuyStopLimit)
+        self.assertEqual(stats['_trades'].EntryBar.tolist(), [4])
+        self.assertEqual(notices, [])
