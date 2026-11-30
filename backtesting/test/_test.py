@@ -19,7 +19,7 @@ from unittest import TestCase, mock
 
 import numpy as np
 import pandas as pd
-from pandas.testing import assert_frame_equal
+from pandas.testing import assert_frame_equal, assert_series_equal
 
 from backtesting import Backtest as _Backtest, Strategy
 from backtesting._stats import compute_drawdown_duration_peaks
@@ -1580,6 +1580,39 @@ class TestLib(TestCase):
                                             r'Indicator "invalid\(C\[W\]\)" error') as cm:
                     Backtest(GOOG.iloc[:100], S).run()
                 self.assertIsInstance(cm.exception.__cause__, AttributeError)
+
+    def test_resample_apply_no_lookahead(self):
+        # Close rises by 1 each bar, so a value above the bar's close comes from a later bar.
+        # Period-end rules show a period's value from its last bar on, as they do on daily data;
+        # other rules show it from the first bar of the next period
+        def assert_shown_from(index, rule, last_bars, next_bar=False):
+            close = pd.Series(np.arange(1., len(index) + 1), index=index, name='Close')
+            res = resample_apply(rule, None, close)
+            self.assertLessEqual((res - close).max(), 0, 'look-ahead in bars')
+            expected = close.where(last_bars).ffill()
+            assert_series_equal(res, expected.shift() if next_bar else expected, check_names=False)
+
+        hourly = pd.date_range('2024-01-01', periods=24 * 120, freq='h')
+        last_hour = hourly.hour == 23
+        for rule, last_bars in (('W', last_hour & (hourly.dayofweek == 6)),
+                                ('ME', last_hour & hourly.is_month_end),
+                                ('QE', last_hour & hourly.is_quarter_end)):
+            with self.subTest(rule=rule, data='hourly'):
+                assert_shown_from(hourly, rule, last_bars)
+
+        # Other rules on intraday data, and period-end rules on daily data, were never affected
+        for rule, last_bars in (('h', np.full(len(hourly), True)),
+                                ('4h', hourly.hour % 4 == 3),
+                                ('D', last_hour)):
+            with self.subTest(rule=rule, data='hourly'):
+                assert_shown_from(hourly, rule, last_bars, next_bar=True)
+
+        daily = pd.date_range('2024-01-01', periods=366, freq='D')
+        for rule, last_bars in (('W', daily.dayofweek == 6),
+                                ('ME', daily.is_month_end),
+                                ('QE', daily.is_quarter_end)):
+            with self.subTest(rule=rule, data='daily'):
+                assert_shown_from(daily, rule, last_bars)
 
     def test_plot_heatmaps(self):
         bt = Backtest(GOOG, SmaCross)
