@@ -205,15 +205,15 @@ machine speed. The committed inputs provide deterministic regression replay.
 
 ### Error paths and remaining scope
 
-An unsupported partial FIFO close is checked before any offset trades close;
-its regression asserts cash, trades and the pending queue are unchanged.
-Insufficient margin is checked **after successful FIFO offsets**: it may return
-`Err` after trades have closed and cash changed, with the failing order still
-pending. Its separate regression asserts that state. Do not use a blanket
-"every Err is atomic" property. The random accounting generator deliberately
-uses ample cash and whole-trade sizes; these two error paths are fixed tests.
-#46 will replace the unsupported outcomes as partial closes and funding
-warnings become supported, and must update these explicit scope tests.
+Partial FIFO offsets now close a reduced copy and retain the remaining trade.
+The Rust regression checks both IDs and the original opening order ID.
+Insufficient margin is checked **after successful FIFO offsets**: the broker
+returns a funding warning with the order still queued and the offset trades
+already closed. The caller delivers that warning before removing the order;
+if Python turns it into an exception, the queued order remains observable.
+Do not use a blanket "every error is atomic" property. The random accounting
+generator deliberately uses ample cash and whole-trade sizes; partial closes
+and funding-warning transitions have separate fixed tests.
 
 Zero-valued submitted order prices retain their Python scalar types in proxy
 metadata, including after a proxy is recreated; native matching still treats
