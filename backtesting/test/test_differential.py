@@ -139,16 +139,18 @@ def compare_outcomes(expected, actual, *, unsupported_reason=None):
             f"oracle raised UnsupportedEngineFeatureError: {expected.error}"
         )
 
+    # Reject a plain NotImplementedError before classifying a Rust
+    # rejection as unsupported, or an oracle bug would be hidden.
+    for side, outcome in (("expected", expected), ("actual", actual)):
+        assert type(outcome.error) is not NotImplementedError, (
+            f"unexpected NotImplementedError on {side}: {outcome.error}"
+        )
+
     if isinstance(actual.error, UnsupportedEngineFeatureError):
         assert unsupported_reason is not None, (
             f"engine rejected a case inside the supported scope: {actual.error}"
         )
         return "unsupported"
-
-    for side, outcome in (("expected", expected), ("actual", actual)):
-        assert type(outcome.error) is not NotImplementedError, (
-            f"unexpected NotImplementedError on {side}: {outcome.error}"
-        )
 
     assert expected.warning_categories == actual.warning_categories, (
         f"warning categories/count differ: {expected.warning_categories} "
@@ -387,6 +389,14 @@ def test_unsupported_requires_explicit_reason():
             Outcome(error=NotImplementedError("rust")),
         )
 
+    # Oracle 的一般 NotImplementedError 不能因為 Rust 回報不支援而被掩蓋。
+    with pytest.raises(AssertionError, match="unexpected NotImplementedError on expected"):
+        compare_outcomes(
+            Outcome(error=NotImplementedError("oracle strategy bug")),
+            unsupported,
+            unsupported_reason="orders not yet supported",
+        )
+
     # Python oracle 不應拋出 Rust 專用的不支援例外。
     with pytest.raises(AssertionError, match="oracle raised"):
         compare_outcomes(
@@ -528,14 +538,20 @@ def test_rust_unsupported_setting_is_classified():
         index=pd.date_range("2024-01-01", periods=8),
     )
 
-    reference = run_python(data, NoOp, {"spread": 0.01})
-    actual = run_engine(data, NoOp, {"spread": 0.01}, engine="rust")
+    # Callable commission stays unsupported in Rust (#52); spread is
+    # supported since #64, so it can no longer serve as the example.
+    options = {"commission": lambda size, price: 0.0}
+    reference = run_python(data, NoOp, options)
+    actual = run_engine(data, NoOp, options, engine="rust")
 
     assert reference.error is None, repr(reference.error)
-    assert isinstance(actual.error, UnsupportedEngineFeatureError)
+    assert isinstance(actual.error, UnsupportedEngineFeatureError), (
+        repr(actual.error)
+    )
+    assert actual.error_stage == "run"
 
     assert assert_equivalent(
         reference,
         actual,
-        unsupported_reason="Rust spread setting not yet supported",
+        unsupported_reason="Rust callable commission is not supported",
     ) == "unsupported"
