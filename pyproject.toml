@@ -87,6 +87,7 @@ backtesting = { workspace = true }
 [dependency-groups]
 dev = [
     "backtesting[doc,test,dev]",
+    "hypothesis>=6.170.15",
     "mutmut>=3.8.1",
     "pandas<3.1",  # pandas >= 3.1 emits Pandas4Warning, which CI turns into test errors
     "pytest>=9.2.0",
