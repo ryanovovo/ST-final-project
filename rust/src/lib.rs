@@ -9,6 +9,16 @@ mod python {
 
     fn python_error(error: BrokerError) -> PyErr {
         match error {
+            BrokerError::OutOfMoney => Python::with_gil(|py| {
+                match py
+                    .import("backtesting.backtesting")
+                    .and_then(|module| module.getattr("_OutOfMoneyError"))
+                    .and_then(|exception| exception.call0())
+                {
+                    Ok(exception) => PyErr::from_value(exception),
+                    Err(import_error) => import_error,
+                }
+            }),
             BrokerError::Assertion(message) => PyAssertionError::new_err(message),
             BrokerError::InvalidIndex(message) => PyIndexError::new_err(message),
             BrokerError::InvalidValue(message) => PyValueError::new_err(message),
@@ -32,6 +42,16 @@ mod python {
 
     #[pymethods]
     impl PyBroker {
+        fn configure(
+            &mut self,
+            margin: f64,
+            hedging: bool,
+            exclusive_orders: bool,
+            trade_on_close: bool,
+        ) {
+            self.broker
+                .configure(margin, hedging, exclusive_orders, trade_on_close);
+        }
         #[getter]
         fn cash(&self) -> f64 {
             self.broker.cash()
@@ -125,7 +145,7 @@ mod python {
             self.broker.trade_size_is_float(id).map_err(python_error)
         }
 
-        fn trade_exit(&self, id: TradeId) -> PyResult<(Option<f64>, Option<usize>, f64, bool)> {
+        fn trade_exit(&self, id: TradeId) -> PyResult<(Option<f64>, Option<usize>, f64, u8)> {
             self.broker.trade_exit(id).map_err(python_error)
         }
 

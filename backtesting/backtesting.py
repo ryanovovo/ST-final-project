@@ -1177,8 +1177,11 @@ class _RustTrade(Trade):
 
     @property
     def exit_price(self):
-        price, _, _, at_open = self._broker._core.trade_exit(self._id)
-        return self._broker._open_dtype.type(price) if at_open else price
+        price, _, _, source = self._broker._core.trade_exit(self._id)
+        if source:
+            dtype = self._broker._open_dtype if source == 1 else self._broker._close_dtype
+            return dtype.type(price)
+        return price
 
     @property
     def exit_bar(self):
@@ -1236,15 +1239,12 @@ class _RustBroker:
             name for name, enabled in (
                 ('spread', not -1 < spread < 1),
                 ('commission', callable(commission)),
-                ('margin', margin != 1),
-                ('trade_on_close', trade_on_close),
-                ('hedging', hedging),
-                ('exclusive_orders', exclusive_orders),
             ) if enabled
         ]
         if unsupported:
             raise UnsupportedEngineFeatureError(f"Rust broker does not support: {', '.join(unsupported)}")
         assert cash > 0, f"cash should be > 0, is {cash}"
+        assert 0 < margin <= 1, f"margin should be between 0 and 1, is {margin}"
         if not np.isfinite(cash):
             raise UnsupportedEngineFeatureError("Rust broker requires finite cash")
 
@@ -1252,6 +1252,7 @@ class _RustBroker:
         from ._native import create_broker
 
         self._core = create_broker(cash, len(index), spread, fixed, relative)
+        self._core.configure(margin, hedging, exclusive_orders, trade_on_close)
         self._data = data
         self._spread = spread
         self._tags: dict[int, object] = {}
@@ -1283,6 +1284,7 @@ class _RustBroker:
                 )
             prices.append(converted.tolist())
         self._open_dtype = self._data.df['Open'].dtype
+        self._close_dtype = self._data.df['Close'].dtype
         self._core.set_prices(*prices)
 
     def _order(self, order_id: int) -> _RustOrder:

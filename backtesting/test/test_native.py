@@ -77,10 +77,6 @@ class TestNativeBuild(unittest.TestCase):
         cases = (
             ('spread', 1),
             ('commission', lambda size, price: 0),
-            ('margin', .5),
-            ('trade_on_close', True),
-            ('hedging', True),
-            ('exclusive_orders', True),
             ('cash', np.inf),
         )
         for name, value in cases:
@@ -341,7 +337,7 @@ class TestNativeBuild(unittest.TestCase):
         with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'dtype float32'):
             Backtest(data, NoOp, engine='rust').run()
 
-    def test_bankruptcy_is_rejected(self):
+    def test_bankruptcy_matches_python(self):
         class LoseCash(NoOp):
             def init(self):
                 self.sell(size=5)
@@ -349,9 +345,12 @@ class TestNativeBuild(unittest.TestCase):
         prices = np.array([100., 100., 300.])
         data = pd.DataFrame({key: prices for key in ('Open', 'High', 'Low', 'Close')},
                             index=pd.date_range('2026-01-01', periods=3))
-        with self.assertRaisesRegex(UnsupportedEngineFeatureError, 'bankruptcy'):
-            Backtest(data, LoseCash, cash=600, commission=.01,
-                     engine='rust', finalize_trades=True).run()
+        expected = Backtest(data, LoseCash, cash=600, commission=.01,
+                            finalize_trades=True).run()
+        actual = Backtest(data, LoseCash, cash=600, commission=.01,
+                          engine='rust', finalize_trades=True).run()
+        assert_frame_equal(actual['_trades'], expected['_trades'], check_exact=True)
+        assert_frame_equal(actual['_equity_curve'], expected['_equity_curve'], check_exact=True)
 
 
 FLAT_BAR = (100, 101, 99, 100)
@@ -788,3 +787,136 @@ class TestNativePositionAccounting(unittest.TestCase):
 
         stats = self.compare_accounting(order_feed(FLAT_BAR, FLAT_BAR), MixedClose)
         self.assertEqual(stats['_trades'].Size.tolist(), [1., 1., 2., 3.])
+
+
+class AccountingProgram(NoOp):
+    """A fixed action stream shared by both brokers, independent of their state."""
+    actions: dict = {}
+
+    def init(self):
+        self.observations = []
+
+    def next(self):
+        for action, args in self.actions.get(len(self.data) - 1, ()):
+            if action == 'close':
+                for trade in tuple(self.trades):
+                    trade.close(args)
+            elif action == 'cancel':
+                for order in tuple(self.orders):
+                    if not order.is_contingent:
+                        order.cancel()
+            else:
+                (self.buy if action == 'buy' else self.sell)(**args)
+        broker = self._broker
+        self.observations.append((
+            len(self.data) - 1,
+            tuple((o.size, o.limit, o.stop, o.sl, o.tp, o.tag) for o in self.orders),
+            tuple((t.size, t.entry_price, t.entry_bar, t.tag) for t in self.trades),
+            broker._cash, self.equity, broker.margin_available,
+        ))
+
+
+class TestNativeCompleteAccounting(unittest.TestCase):
+    def compare_program(self, data, actions, **options):
+        results = []
+        notices = []
+        for engine in ('python', 'rust'):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter('always', UserWarning)
+                results.append(Backtest(data, AccountingProgram, engine=engine,
+                                        **options).run(actions=actions))
+            notices.append([(w.category, str(w.message)) for w in caught
+                            if w.category is UserWarning])
+        expected, actual = results
+        self.assertEqual(notices[1], notices[0])
+        assert_frame_equal(actual['_trades'], expected['_trades'], rtol=1e-10, atol=1e-8)
+        assert_frame_equal(actual['_equity_curve'], expected['_equity_curve'],
+                           rtol=1e-10, atol=1e-8)
+        left = expected['_strategy'].observations
+        right = actual['_strategy'].observations
+        self.assertEqual(len(right), len(left))
+        for oracle, native in zip(left, right):
+            self.assertEqual(native[:3], oracle[:3])
+            np.testing.assert_allclose(native[3:], oracle[3:], rtol=1e-10, atol=1e-8)
+        return expected, actual
+
+    def test_leverage_hedging_and_partial_closes(self):
+        actions = {
+            1: [('buy', dict(size=.6, sl=80, tp=140, tag='long'))],
+            2: [('sell', dict(size=3, tag='short'))],
+            3: [('close', .5)],
+            4: [('buy', dict(size=.25, tag='relative'))],
+            5: [('sell', dict(size=1000, tag='unfunded'))],
+        }
+        for margin, hedging, exclusive, on_close in product(
+                (1., .2), (False, True), (False, True), (False, True)):
+            with self.subTest(margin=margin, hedging=hedging,
+                              exclusive=exclusive, trade_on_close=on_close):
+                self.compare_program(
+                    order_feed(*[(100 + i, 106 + i, 96 + i, 103 + i) for i in range(8)]),
+                    actions, cash=1000, margin=margin, hedging=hedging,
+                    exclusive_orders=exclusive, trade_on_close=on_close,
+                    commission=(1, .001), spread=.002, finalize_trades=True)
+
+    def test_trade_on_close_stop_and_contingent_prices(self):
+        # A triggered stop can fill outside the current range when the previous
+        # close is beyond the stop. SL/TP still use the current bar, as in v0.6.6.
+        data = order_feed((100, 109, 99, 107), (100, 106, 99, 102),
+                          (110, 112, 108, 111), (109, 112, 107, 110))
+        actions = {3: [('buy', dict(size=2, stop=105, tp=111, tag='stop'))]}
+        expected, actual = self.compare_program(data, actions, trade_on_close=True,
+                                                finalize_trades=True)
+        self.assertEqual(actual['_trades'].EntryPrice.tolist(), [107.])
+        self.assertEqual(actual['_trades'].EntryBar.tolist(), [4])
+        self.assertEqual(actual['_trades'].ExitPrice.tolist(), [111.])
+        self.assertEqual(actual['_trades'].ExitBar.tolist(), [5])
+        self.assertEqual(type(actual['_strategy'].closed_trades[0].exit_price),
+                         type(expected['_strategy'].closed_trades[0].exit_price))
+
+    def test_exclusive_orders_preserve_oracle_queue_mutation(self):
+        actions = {1: [('buy', dict(size=1, tag='held'))],
+                   2: [('buy', dict(size=1, limit=50, tag='A')),
+                       ('buy', dict(size=1, tag='B')),
+                       ('sell', dict(size=1, tag='C'))]}
+        self.compare_program(order_feed(FLAT_BAR, FLAT_BAR, FLAT_BAR), actions,
+                             exclusive_orders=True, finalize_trades=True)
+
+    def test_bankruptcy_preserves_oracle_iteration_and_zero_tail(self):
+        # The oracle closes every other trade when mutating its active list.
+        data = order_feed((100, 101, 99, 100), (100, 301, 99, 300),
+                          (300, 301, 299, 300), (300, 301, 299, 300))
+        actions = {1: [('sell', dict(size=1, tag=str(i))) for i in range(4)]}
+        expected, actual = self.compare_program(data, actions, cash=500,
+                                                margin=.2, finalize_trades=True)
+        self.assertEqual(actual['_trades'].Tag.tolist(), ['0', '2'])
+        self.assertEqual([t.tag for t in actual['_strategy'].trades], ['1', '3'])
+        self.assertEqual(actual['_strategy']._broker._cash, 0)
+        np.testing.assert_array_equal(actual['_equity_curve'].Equity.iloc[4:], 0)
+        for oracle, native in zip(expected['_strategy'].closed_trades,
+                                  actual['_strategy'].closed_trades):
+            self.assertEqual(type(native.exit_price), type(oracle.exit_price))
+
+    def test_seeded_mixed_accounting(self):
+        for seed in range(32):
+            rng = np.random.default_rng(seed)
+            rows = [(100. + i, 108. + i, 92. + i, 101. + i) for i in range(12)]
+            actions = {}
+            for bar in range(1, 12):
+                action = int(rng.integers(0, 5))
+                if action == 0:
+                    actions[bar] = [('close', float(rng.choice([.25, .5, 1.])))]
+                elif action == 1:
+                    actions[bar] = [('cancel', None)]
+                else:
+                    side = 'buy' if action % 2 else 'sell'
+                    kwargs = dict(size=float(rng.choice([.1, .5, 1., 3., 8.])), tag=str(bar))
+                    if rng.random() < .4:
+                        kwargs['limit'] = 105. if side == 'buy' else 110.
+                    actions[bar] = [(side, kwargs)]
+            with self.subTest(seed=seed):
+                self.compare_program(order_feed(*rows), actions, cash=1000,
+                                     margin=float(rng.choice([1., .1, .5])),
+                                     hedging=bool(seed & 1), exclusive_orders=bool(seed & 2),
+                                     trade_on_close=bool(seed & 4),
+                                     finalize_trades=bool(seed & 8),
+                                     commission=(1, .001), spread=.001)

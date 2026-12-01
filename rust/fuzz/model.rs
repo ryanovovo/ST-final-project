@@ -272,7 +272,7 @@ pub fn check(data: &[u8]) {
             let (exit, exit_bar) = (exit.unwrap(), exit_bar.unwrap());
             assert!(units != 0 && entry_bar <= exit_bar && exit_bar <= index);
             assert_close(entry, expected_entry(units, entry_bar));
-            assert!(at_open);
+            assert_eq!(at_open, 1);
             assert_eq!(
                 exit, bars[exit_bar].open,
                 "closed trade {id} exit price on bar {index}"
