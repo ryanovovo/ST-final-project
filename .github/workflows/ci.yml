@@ -69,7 +69,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS runners cost 10x the Linux minutes on a private repository.
+        # Add macos-latest back here to build and test on arm64 again.
+        os: [ubuntu-latest]
     env:
       SKIP_TIMING_TESTS: 1
       VIRTUAL_ENV: ${{ github.workspace }}/.venv
