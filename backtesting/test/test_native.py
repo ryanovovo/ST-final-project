@@ -35,6 +35,24 @@ class FixedMarket(NoOp):
 
 
 class TestNativeBuild(unittest.TestCase):
+    def test_zero_order_prices_keep_python_scalar_types(self):
+        class ZeroPrices(NoOp):
+            def next(self):
+                if len(self.data) == 2:
+                    self.seen = []
+                    for zero in (0, 0.0, np.int64(0), np.float64(0), -0.0):
+                        order = self.buy(size=1, limit=zero, stop=zero, sl=zero, tp=zero)
+                        order_id = getattr(order, '_id', None)
+                        # Drop and recreate a native proxy to exercise broker metadata.
+                        del order
+                        order = (self._broker._order(order_id) if order_id is not None
+                                 else self.orders[-1])
+                        self.seen.append(tuple((type(price), price, np.signbit(price))
+                                               for price in (order.limit, order.stop, order.sl, order.tp)))
+        expected = Backtest(GOOG.iloc[:5], ZeroPrices, finalize_trades=True).run()
+        actual = Backtest(GOOG.iloc[:5], ZeroPrices, engine='rust', finalize_trades=True).run()
+        self.assertEqual(actual['_strategy'].seen, expected['_strategy'].seen)
+
     def test_noop_matches_python(self):
         _native = import_module('backtesting._native')
         data = GOOG.iloc[:20]

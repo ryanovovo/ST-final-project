@@ -97,68 +97,109 @@ uv run --no-sync python -m benchmarks.run_baseline --engine rust --workloads noo
 uv run --no-sync python -m unittest backtesting.test.test_native
 ```
 
-## Fuzz matching and accounting (#42)
+## Rust tests and fuzzing (#42, #89)
 
-The Python extension and fuzz target use the same Rust broker in
-`src/broker.rs`. The target disables the Cargo `python` feature so it can
-build and run without PyO3 or a Python interpreter. Use an x86-64 Linux host
-with a C/C++ toolchain and nightly Rust:
-
-```sh
-rustup toolchain install nightly --profile minimal
-cargo install cargo-fuzz --version 0.13.2 --locked
-cargo +nightly fuzz run --fuzz-dir rust/fuzz broker_accounting -- -max_total_time=60 -max_len=387 -seed=4242
-```
-
-The target generates 1–64 positive OHLC bars. It varies the spread, fixed and
-relative fees, and the sequence of integer market orders, whole-position FIFO
-reversals and explicit closes. It also mixes market and close orders,
-submits duplicate closes, and offsets a prefix of whole trades. A separate
-position model checks pending order priority, exact FIFO trade IDs, and
-entry and exit bars. It checks fill prices and accounting after each step: position size, cash, total fees, unrealized
-P&L, current equity and the recorded equity point. It also checks that trade
-IDs do not repeat and that market orders do not remain pending after a step.
-The size and cash bounds stay within the supported first-batch range. Expand
-the generator and assertions as later batches add behavior.
-
-Re-run a failure by passing its artifact path to the same target:
+The Python extension, Rust integration tests and fuzz target use the same
+broker in `src/broker.rs`. The tests and fuzz target disable Cargo's `python`
+feature, so they need neither PyO3 linkage nor a Python interpreter. From the
+repository root, use stable Rust and a C/C++ toolchain:
 
 ```sh
-cargo +nightly fuzz run --fuzz-dir rust/fuzz broker_accounting rust/fuzz/artifacts/broker_accounting/<artifact>
-```
-
-Include the failing artifact, the source revision and the exact command in
-the issue report. For CI, a separate Linux job can cache the pinned cargo-fuzz
-installation and Cargo build artifacts, then run the same target for 15–30
-seconds. Set a job timeout to include the first tool installation and build.
-Keep the longer run available for local or scheduled checks.
-
-The first Linux AddressSanitizer run used seed 4242 and a 60-second time
-budget. It completed 124,262 inputs in 61 seconds with no sanitizer
-findings or assertion failures. On this host, installing cargo-fuzz took
-about 35 seconds and the first instrumented build took about 41 seconds.
-A warm rebuild took about 2 seconds. These measurements support a separate,
-cached Linux CI job with a 15–30 second execution budget.
-
-For a quick build or CI check without sanitizers, stable Rust can run the same
-target with `-s none`:
-
-```sh
+cargo +stable test --manifest-path rust/Cargo.toml --no-default-features
+cargo +stable install cargo-fuzz --version 0.13.2 --locked
 cargo +stable fuzz run --fuzz-dir rust/fuzz -s none broker_accounting -- -max_total_time=60 -max_len=387 -seed=4242
 ```
 
-The updated target completed 352,211 inputs in 61 seconds on this path.
-Two fixed inputs also passed on the unchanged broker and failed when the
-broker was deliberately switched from FIFO to LIFO or when explicit closes
-were appended instead of given priority. Those checks exercise ordering
-separately from aggregate P&L and total position size.
+`rust/tests/broker_accounting.rs` checks FIFO reversals, close-order priority,
+duplicate closes, spread, entry/exit commissions, cash/equity and error-path
+state. It also replays the committed bytes in `rust/fuzz/regressions/` using
+the **same independent model** as the fuzz target (`rust/fuzz/model.rs`).
+The seed corpus is committed in `rust/fuzz/corpus/broker_accounting/`.
+It intentionally starts with copies of the fixed regressions: libFuzzer may
+merge or minimize corpus inputs, while `regressions/` keeps the exact bytes
+used by `include_bytes!` in deterministic tests.
+A campaign may add more corpus files locally; those generated files are ignored.
 
-The 80,200-input smoke run on the conditional-order implementation reused the
-market-order generator. It checked that the updated broker continues to handle
-market orders and accounting under fuzzing. Limit, stop and SL/TP matching are
-covered by the fixed Python/Rust cases in `test_native.py`. Formal acceptance
-of the conditional-order batch remains tracked by #47: re-run the differential
-suite against the integrated master revision before closing #45.
+The target generates 1–64 positive OHLC bars and varies spread, fixed and
+relative fees, integer market orders, FIFO reversals and explicit closes.
+It mixes markets with closes, duplicate closes and whole-trade prefix offsets.
+The independent model checks pending priority, exact FIFO trade IDs, entry/exit
+bars, and the opening order ID (which supplies Python trade tags), including
+closed trades. Each step also checks fill prices, position size, cash, total
+fees, unrealized P/L, equity and its recorded point. Tuple assertions identify
+the bar and trade so an ordering failure can be located without a debugger.
+The accounting target does not generate limit, stop or SL/TP orders; fixed
+Python/Rust cases in `test_native.py` cover those matching paths.
+Formal acceptance of the conditional-order batch remains tracked by #47:
+re-run the differential suite against the integrated master revision before
+closing #45.
+
+Replay the fixed regressions or a crash artifact with stable Rust:
+
+```sh
+cargo +stable test --manifest-path rust/Cargo.toml --no-default-features fixed_fuzz_inputs -- --nocapture
+cargo +stable fuzz run --fuzz-dir rust/fuzz -s none broker_accounting rust/fuzz/regressions/fifo-reversal
+cargo +stable fuzz run --fuzz-dir rust/fuzz -s none broker_accounting rust/fuzz/regressions/close-priority
+cargo +stable fuzz run --fuzz-dir rust/fuzz -s none broker_accounting rust/fuzz/artifacts/broker_accounting/<artifact>
+```
+
+`fifo-reversal` opens two trades and reverses beyond both; it detects LIFO
+instead of FIFO even when the final position agrees. `close-priority` mixes
+an explicit close with an opposite market and detects appending closes.
+`duplicate-close` covers repeated parent close instructions; `rebate-spread`
+uses negative relative fees, a fixed fee and a short entry. Fixed input bytes
+start with spread/relative/fixed fee settings, followed by six-byte OHLC and
+command rows; their decoder lives next to the model.
+
+These are **accounting assertions without sanitizers**. To check memory safety
+with AddressSanitizer, install nightly and omit `-s none`:
+
+```sh
+rustup toolchain install nightly --profile minimal
+cargo +nightly fuzz run --fuzz-dir rust/fuzz broker_accounting -- -max_total_time=60 -max_len=387 -seed=4242
+```
+
+Record `rustc -Vv`, `cargo fuzz --version`, source revision, exact command,
+corpus and any crash artifact in a report. Seed 4242 alone does not fix an
+entire campaign: libFuzzer evolves the corpus and execution counts depend on
+machine speed. The committed inputs provide deterministic regression replay.
+
+### Error paths and remaining scope
+
+An unsupported partial FIFO close is checked before any offset trades close;
+its regression asserts cash, trades and the pending queue are unchanged.
+Insufficient margin is checked **after successful FIFO offsets**: it may return
+`Err` after trades have closed and cash changed, with the failing order still
+pending. Its separate regression asserts that state. Do not use a blanket
+"every Err is atomic" property. The random accounting generator deliberately
+uses ample cash and whole-trade sizes; these two error paths are fixed tests.
+#46 will replace the unsupported outcomes as partial closes and funding
+warnings become supported, and must update these explicit scope tests.
+
+Zero-valued submitted order prices retain their Python scalar types in proxy
+metadata, including after a proxy is recreated; native matching still treats
+zero as unset. This avoids the previous integer `0` versus native `0.0`
+difference without changing matching prices.
+
+The pending queue still uses linear membership lookup/removal per processed
+order, so large queues can cost O(n²). #89 does not replace this structure:
+warning callbacks can cancel/reorder orders during a snapshot, and changing
+its representation requires dedicated matching/reentrancy validation. #50
+must report queue sizes and measure large pending queues before attributing
+speedups to Rust; the bundled baseline workloads do not establish a bound
+for arbitrary user strategies. This is a documented performance limitation,
+not a claim that worst-case behavior is negligible.
+
+### CI ownership and earlier measurements
+
+#78 owns the separate cached Linux fuzz smoke job (15–30 seconds), plus
+`cargo test --no-default-features`, fmt and clippy. Longer campaigns stay
+available locally or on scheduled runs. The first AddressSanitizer campaign
+completed 124,262 inputs in 61 seconds without findings; installation took
+about 35 seconds, first instrumented build about 41 seconds and warm rebuild
+about 2 seconds. An earlier stable unsanitized run completed 352,211 inputs
+in 61 seconds. These are historical #42 measurements, not results for every
+future revision; record fresh checks in the PR that changes the target.
 
 ## Differential tests (#48)
 
