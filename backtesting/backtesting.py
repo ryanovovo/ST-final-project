@@ -18,6 +18,7 @@ from itertools import chain, product, repeat
 from math import copysign
 from numbers import Number
 from typing import Callable, List, Optional, Sequence, Tuple, Type, Union
+from weakref import WeakValueDictionary
 
 import numpy as np
 import pandas as pd
@@ -397,7 +398,7 @@ class Order:
     [filled]: https://www.investopedia.com/terms/f/fill.asp
     [Good 'Til Canceled]: https://en.wikipedia.org/wiki/Order_(exchange)#Time_in_force
     """
-    def __init__(self, broker: '_Broker',
+    def __init__(self, broker: Union['_Broker', '_RustBroker'],
                  size: float,
                  limit_price: Optional[float] = None,
                  stop_price: Optional[float] = None,
@@ -423,7 +424,7 @@ class Order:
     def __repr__(self):
         return '<Order {}>'.format(', '.join(f'{param}={try_(lambda: round(value, 5), value)!r}'
                                              for param, value in (
-                                                 ('size', self.__size),
+                                                 ('size', self.size),
                                                  ('limit', self.__limit_price),
                                                  ('stop', self.__stop_price),
                                                  ('sl', self.__sl_price),
@@ -434,6 +435,7 @@ class Order:
 
     def cancel(self):
         """Cancel the order."""
+        assert isinstance(self.__broker, _Broker)
         self.__broker.orders.remove(self)
         trade = self.__parent_trade
         if trade:
@@ -545,7 +547,9 @@ class Trade:
     When an `Order` is filled, it results in an active `Trade`.
     Find active trades in `Strategy.trades` and closed, settled trades in `Strategy.closed_trades`.
     """
-    def __init__(self, broker: '_Broker', size: int, entry_price: float, entry_bar, tag):
+    _commissions = 0
+
+    def __init__(self, broker: Union['_Broker', '_RustBroker'], size: int, entry_price: float, entry_bar, tag):
         self.__broker = broker
         self.__size = size
         self.__entry_price = entry_price
@@ -555,11 +559,10 @@ class Trade:
         self.__sl_order: Optional[Order] = None
         self.__tp_order: Optional[Order] = None
         self.__tag = tag
-        self._commissions = 0
 
     def __repr__(self):
-        return f'<Trade size={self.__size} time={self.__entry_bar}-{self.__exit_bar or ""} ' \
-               f'price={self.__entry_price}-{self.__exit_price or ""} pl={self.pl:.0f}' \
+        return f'<Trade size={self.size} time={self.entry_bar}-{self.exit_bar or ""} ' \
+               f'price={self.entry_price}-{self.exit_price or ""} pl={self.pl:.0f}' \
                f'{" tag=" + str(self.__tag) if self.__tag is not None else ""}>'
 
     def _replace(self, **kwargs):
@@ -576,6 +579,7 @@ class Trade:
         # Ensure size is an int to avoid rounding errors on 32-bit OS
         size = copysign(max(1, int(round(abs(self.__size) * portion))), -self.__size)
         order = Order(self.__broker, size, parent_trade=self, tag=self.__tag)
+        assert isinstance(self.__broker, _Broker)
         self.__broker.orders.insert(0, order)
 
     # Fields getters
@@ -634,14 +638,13 @@ class Trade:
     @property
     def entry_time(self) -> Union[pd.Timestamp, int]:
         """Datetime of when the trade was entered."""
-        return self.__broker._data.index[self.__entry_bar]
+        return self.__broker._data.index[self.entry_bar]
 
     @property
     def exit_time(self) -> Optional[Union[pd.Timestamp, int]]:
         """Datetime of when the trade was exited."""
-        if self.__exit_bar is None:
-            return None
-        return self.__broker._data.index[self.__exit_bar]
+        bar = self.exit_bar
+        return None if bar is None else self.__broker._data.index[bar]
 
     @property
     def is_long(self):
@@ -718,9 +721,22 @@ class Trade:
         if order:
             order.cancel()
         if price:
+            assert isinstance(self.__broker, _Broker)
             kwargs = {'stop': price} if type == 'sl' else {'limit': price}
             order = self.__broker.new_order(-self.size, trade=self, tag=self.tag, **kwargs)
             setattr(self, attr, order)
+
+
+def _commission_rates(commission):
+    try:
+        fixed, relative = commission
+    except TypeError:
+        fixed, relative = 0, commission
+    assert fixed >= 0, 'Need fixed cash commission in $ >= 0'
+    assert -.1 <= relative < .1, (
+        "commission should be between -10% "
+        f"(e.g. market-maker's rebates) and 10% (fees), is {relative}")
+    return fixed, relative
 
 
 class _Broker:
@@ -734,14 +750,7 @@ class _Broker:
         if callable(commission):
             self._commission = commission
         else:
-            try:
-                self._commission_fixed, self._commission_relative = commission
-            except TypeError:
-                self._commission_fixed, self._commission_relative = 0, commission
-            assert self._commission_fixed >= 0, 'Need fixed cash commission in $ >= 0'
-            assert -.1 <= self._commission_relative < .1, \
-                ("commission should be between -10% "
-                 f"(e.g. market-maker's rebates) and 10% (fees), is {self._commission_relative}")
+            self._commission_fixed, self._commission_relative = _commission_rates(commission)
             self._commission = self._commission_func
 
         self._spread = spread
@@ -1112,20 +1121,95 @@ class UnsupportedEngineFeatureError(NotImplementedError):
     """The Rust engine explicitly does not support this setting or operation."""
 
 
-class _RustBroker:
-    """Expose the Python strategy interface to the native no-order broker."""
+class _RustOrder(Order):
+    def __init__(self, broker: _RustBroker, order_id: int):
+        self._broker = broker
+        self._id = order_id
+        size, parent_id = broker._core.order(order_id)
+        parent = None if parent_id is None else broker._trade(parent_id)
+        tag = broker._tags[order_id] if parent is None else parent.tag
+        super().__init__(broker, float(size), parent_trade=parent, tag=tag)
 
-    _position_size = 0
-    _position_initial_value = 0
-    orders: Tuple[Order, ...] = ()
-    trades: Tuple[Trade, ...] = ()
+    @property
+    def size(self) -> float:
+        return float(self._broker._core.order(self._id)[0])
+
+    def cancel(self):
+        if self._id not in self._broker._core.pending_orders():
+            raise ValueError("list.remove(x): x not in list")
+        raise UnsupportedEngineFeatureError("Rust broker does not support Order.cancel() for pending orders")
+
+
+class _RustTrade(Trade):
+    def __init__(self, broker: _RustBroker, trade_id: int):
+        self._broker = broker
+        self._id = trade_id
+        size, price, bar, order_id = broker._core.trade_source(trade_id)
+        super().__init__(broker, size, price, bar, broker._tags[order_id])
+
+    @property
+    def size(self):
+        return self._broker._core.trade_source(self._id)[0]
+
+    @property
+    def exit_price(self):
+        price = self._broker._core.trade_exit(self._id)[0]
+        return None if price is None else self._broker._open_dtype.type(price)
+
+    @property
+    def exit_bar(self):
+        return self._broker._core.trade_exit(self._id)[1]
+
+    @property
+    def _commissions(self):
+        return np.float64(self._broker._core.trade_exit(self._id)[2])
+
+    @property
+    def pl(self):
+        return np.float64(self._broker._core.trade_pl(self._id, self._broker.last_price))
+
+    @property
+    def pl_pct(self):
+        return np.float64(self._broker._core.trade_return(self._id, self._broker.last_price))
+
+    @property
+    def value(self):
+        return np.float64(self._broker._core.trade_value(self._id, self._broker.last_price))
+
+    def close(self, portion: float = 1.):
+        assert 0 < portion <= 1, "portion must be a fraction between 0 and 1"
+        if portion != 1:
+            raise UnsupportedEngineFeatureError("Rust broker does not support partial closes")
+        self._broker._core.submit_close(self._id)
+
+    @property
+    def sl(self):
+        return None
+
+    @sl.setter
+    def sl(self, price):
+        if price is not None:
+            raise UnsupportedEngineFeatureError("Rust broker does not support stop-loss orders")
+
+    @property
+    def tp(self):
+        return None
+
+    @tp.setter
+    def tp(self, price):
+        if price is not None:
+            raise UnsupportedEngineFeatureError("Rust broker does not support take-profit orders")
+
+
+class _RustBroker:
+    """Expose the Python strategy interface to the native market-order broker."""
 
     def __init__(self, *, data, cash, spread, commission, margin,
                  trade_on_close, hedging, exclusive_orders, index):
         unsupported = [
             name for name, enabled in (
-                ('spread', spread != 0),
-                ('commission', callable(commission) or isinstance(commission, tuple) or commission != 0),
+                ('spread', not -1 < spread < 1),
+                ('commission', callable(commission)),
                 ('margin', margin != 1),
                 ('trade_on_close', trade_on_close),
                 ('hedging', hedging),
@@ -1135,33 +1219,110 @@ class _RustBroker:
         if unsupported:
             raise UnsupportedEngineFeatureError(f"Rust broker does not support: {', '.join(unsupported)}")
         assert cash > 0, f"cash should be > 0, is {cash}"
+        if not np.isfinite(cash):
+            raise UnsupportedEngineFeatureError("Rust broker requires finite cash")
 
+        fixed, relative = _commission_rates(commission)
         from ._native import create_broker
 
-        self._core = create_broker(cash, len(index))
+        self._core = create_broker(cash, len(index), spread, fixed, relative)
         self._data = data
-        self._cash = cash
-        self.closed_trades: List[Trade] = []
+        self._tags: dict[int, object] = {}
+        self._order_proxies: WeakValueDictionary[int, _RustOrder] = WeakValueDictionary()
+        self._trade_proxies: WeakValueDictionary[int, _RustTrade] = WeakValueDictionary()
         self.position = Position(self)
 
-    @cached_property
-    def _position_unrealized_pl(self):
-        return self._data._current_value('Close') * self._position_size
+    def __reduce__(self):
+        raise UnsupportedEngineFeatureError("Rust broker does not support result pickling")
+
+    def set_prices(self):
+        prices = []
+        for column in ('Open', 'Close'):
+            values = self._data.df[column].to_numpy()
+            if values.dtype.kind not in 'if' or values.dtype.itemsize != 8:
+                raise UnsupportedEngineFeatureError(
+                    f"Rust broker does not support {column} dtype {values.dtype}"
+                )
+            converted = values.astype(np.float64)
+            with np.errstate(invalid='ignore'):
+                exact = np.array_equal(converted.astype(values.dtype), values)
+            if not exact or not np.all(np.isfinite(converted)):
+                raise UnsupportedEngineFeatureError(
+                    f"Rust broker requires finite {column} prices representable as float64"
+                )
+            prices.append(converted.tolist())
+        self._open_dtype = self._data.df['Open'].dtype
+        self._core.set_prices(*prices)
+
+    def _order(self, order_id: int) -> _RustOrder:
+        order = self._order_proxies.get(order_id)
+        if order is None:
+            order = self._order_proxies[order_id] = _RustOrder(self, order_id)
+        return order
+
+    def _trade(self, trade_id: int) -> _RustTrade:
+        trade = self._trade_proxies.get(trade_id)
+        if trade is None:
+            trade = self._trade_proxies[trade_id] = _RustTrade(self, trade_id)
+        return trade
 
     @property
-    def equity(self):
-        return self._cash + self._position_unrealized_pl
+    def orders(self) -> List[Order]:
+        return [self._order(order_id) for order_id in self._core.pending_orders()]
 
     @property
-    def _equity(self):
+    def trades(self) -> List[Trade]:
+        return [self._trade(trade_id) for trade_id in self._core.active_trades()]
+
+    @property
+    def closed_trades(self) -> List[Trade]:
+        return [self._trade(trade_id) for trade_id in self._core.closed_trades()]
+
+    @property
+    def last_price(self) -> float:
+        return self._data._current_value('Close')
+
+    @property
+    def _position_size(self) -> int:
+        return self._core.position_size()
+
+    @property
+    def _position_initial_value(self) -> float:
+        return self._core.position_initial_value()
+
+    @property
+    def _position_unrealized_pl(self) -> float:
+        return self._core.position_pl(self.last_price)
+
+    @property
+    def equity(self) -> float:
+        return self._core.equity(self.last_price)
+
+    @property
+    def _cash(self) -> float:
+        return self._core.cash
+
+    @property
+    def _equity(self) -> List[float]:
         return self._core.equity_curve
 
     def next(self):
-        self._position_unrealized_pl = self._core.step(
-            len(self._data) - 1, self._data._current_value('Close'))
+        self._core.step(len(self._data) - 1)
 
-    def new_order(self, *args, **kwargs):
-        raise UnsupportedEngineFeatureError("Rust broker does not support orders")
+    def new_order(self, size: float, limit: Optional[float] = None,
+                  stop: Optional[float] = None, sl: Optional[float] = None,
+                  tp: Optional[float] = None, tag: object = None) -> Order:
+        if any(price is not None for price in (limit, stop, sl, tp)):
+            raise UnsupportedEngineFeatureError("Rust broker supports only market orders without SL/TP")
+        size = float(size)
+        if np.isfinite(size) and abs(size) >= 1 and not size.is_integer():
+            raise ValueError("Order size must be a whole number of units")
+        if not size.is_integer() or abs(size) > 2 ** 53:
+            raise UnsupportedEngineFeatureError("Rust broker supports only integer orders up to 2**53 units")
+        assert size != 0, size
+        order_id = self._core.submit_order(int(size))
+        self._tags[order_id] = tag
+        return self._order(order_id)
 
 
 class Backtest:
@@ -1197,7 +1358,7 @@ class Backtest:
     _subclass_ (not an instance).
 
     `engine` selects the `python` (default) or `rust` broker. The Rust broker
-    is under development and does not run a backtest yet.
+    currently supports integer market orders and basic accounting.
 
     `cash` is the initial cash to start with.
 
@@ -1396,6 +1557,8 @@ class Backtest:
         # Skip first few candles where indicators are still "warming up"
         # +1 to have at least two entries available
         start = 1 + _indicator_warmup_nbars(strategy)
+        if isinstance(broker, _RustBroker):
+            broker.set_prices()
 
         # Disable "invalid value encountered in ..." warnings. Comparison
         # np.nan >= 3 is not invalid; it's False.
@@ -1604,6 +1767,9 @@ class Backtest:
                     SharedMemoryManager() as smm:
                 with patch(self, '_data', None):
                     bt = copy(self)  # bt._data will be reassigned in _mp_task worker
+                if bt._engine == 'rust':
+                    # Workers need the configuration, not a previous native result.
+                    bt._results = None
                 results = _tqdm(
                     pool.imap(Backtest._mp_task,
                               ((bt, smm.df2shm(self._data), params_batch)

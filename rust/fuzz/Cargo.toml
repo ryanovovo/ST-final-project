@@ -1,0 +1,22 @@
+[package]
+name = "backtesting-native-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+backtesting-native = { path = "..", default-features = false }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "broker_accounting"
+path = "fuzz_targets/broker_accounting.rs"
+test = false
+doc = false
+bench = false

@@ -16,26 +16,117 @@ extension into the same `.venv` created by `uv sync`; `--no-sync` keeps it
 installed for the following commands. A later `uv sync` may remove the native
 extension, in which case run `maturin develop` again.
 
-## No-order backtests (#53)
+## Integer market orders (#44)
 
-`Backtest(..., engine='python')` is the default. Use `engine='rust'` for strategies
-that place no orders. The Python loop calls the Rust broker on each processed bar
-to record equity. Python fills the warm-up bars and builds the reported equity
-curve. Both values of `finalize_trades` are supported,
-including the extra broker call on the last bar when finalizing.
+`Backtest(..., engine='python')` remains the default. With `engine='rust'`,
+Python runs the strategy and advances the bars. The native broker fills integer
+market buy/sell orders at the next open, records per-bar equity, and accounts for
+cash, spread, and entry/exit commissions. A scalar commission is relative. A
+`(fixed, relative)` tuple combines the two fees. Relative rebates follow the
+Python engine's limits.
 
-The Rust broker supports positive initial cash with the default trading settings
-(`spread=0`, scalar `commission=0`, `margin=1`, `trade_on_close=False`,
-`hedging=False`, and `exclusive_orders=False`). Other trading settings, including
-tuple and callable commissions, raise `backtesting.UnsupportedEngineFeatureError`
-when `run()` creates the broker, before the strategy starts. The no-order broker
-also raises this exception when a strategy attempts to place an order.
-The exception subclasses `NotImplementedError` and identifies a feature outside
-the current Rust support scope.
+Same-direction orders open separate trades. Opposite orders offset whole trades
+in FIFO order and can open a new trade with any remaining units. `Trade.close()`
+and `Position.close()` submit whole-trade market closes ahead of ordinary
+orders. Both values of `finalize_trades` are supported. With
+`finalize_trades=True`, the final broker step reuses the last bar's open and can
+also process orders submitted in the last strategy callback, as in Python.
 
-Run the `noop` workload and the test that compares the full equity curve with Python:
+Strategies access orders, trades and the position through the existing public
+interfaces. Native orders and trades have stable IDs, and a retained Python
+reference is reused when the strategy queries the same order or trade. Tags stay
+in Python and keep their identity. Custom attributes attached to an order or
+trade proxy may be lost if no Python reference retains that proxy. Python continues to generate the trade table,
+equity curve and statistics.
+
+The native broker copies the open and close arrays after `Strategy.init()`.
+These columns must contain finite values representable as `float64`.
+The supported dtypes are `float64` and signed `int64` when conversion is
+lossless. No-order backtests accept negative prices and `High < Low`, as
+the Python engine does. Bars with pending orders or open positions require
+positive open and close prices. Market fills use the open and close arrays.
+Changing market prices during `Strategy.next()` is outside the native
+broker's data contract.
+
+Unsupported settings such as callable commission, nondefault margin,
+`trade_on_close=True`, `hedging=True`, and `exclusive_orders=True` raise
+`backtesting.UnsupportedEngineFeatureError` before strategy initialization.
+Initial cash must be positive and finite, and spread must be between -1 and 1
+(exclusive). Unsupported actions raise the same exception when submitted or
+when first encountered during a broker step. These include non-market and
+bracket orders, canceling a pending order, proportional orders, sizes above
+2^53 units, partial closes, insufficient margin, bankruptcy, and market
+trading on bars with nonpositive open or close prices. Canceling a filled
+order raises `ValueError` at the call, as in the Python engine. The
+unsupported-feature exception is a subclass of `NotImplementedError`. An
+ordinary `NotImplementedError` from a strategy propagates as a strategy
+failure. Direct result pickling raises `UnsupportedEngineFeatureError` and is
+outside this batch. Grid `optimize()` omits previous Rust results from the
+worker configuration, so it also works after `run()` has been called.
+Noninteger unit sizes such as `2.5` raise `ValueError` at the native broker
+submission boundary. Normally `Strategy.buy()` / `sell()` reject these first
+with `AssertionError`; under `python -O`, this explicit rejection differs from
+the Python oracle's truncation. #23 records this as an explicit known difference.
+
+Run the no-order benchmark and the native market-order comparisons:
 
 ```sh
 uv run --no-sync python -m benchmarks.run_baseline --engine rust --workloads noop --bars 10000 --repeat 1
-uv run --no-sync python -m unittest backtesting.test.test_native.TestNativeBuild.test_noop_matches_python
+uv run --no-sync python -m unittest backtesting.test.test_native
 ```
+
+## Fuzz matching and accounting (#42)
+
+The Python extension and fuzz target use the same Rust broker in
+`src/broker.rs`. The target disables the Cargo `python` feature so it can
+build and run without PyO3 or a Python interpreter. Use an x86-64 Linux host
+with a C/C++ toolchain and nightly Rust:
+
+```sh
+rustup toolchain install nightly --profile minimal
+cargo install cargo-fuzz --version 0.13.2 --locked
+cargo +nightly fuzz run --fuzz-dir rust/fuzz broker_accounting -- -max_total_time=60 -max_len=387 -seed=4242
+```
+
+The target generates 1–64 positive OHLC bars. It varies the spread, fixed and
+relative fees, and the sequence of integer market orders, whole-position FIFO
+reversals and explicit closes. It also mixes market and close orders,
+submits duplicate closes, and offsets a prefix of whole trades. A separate
+position model checks pending order priority, exact FIFO trade IDs, and
+entry and exit bars. It checks fill prices and accounting after each step: position size, cash, total fees, unrealized
+P&L, current equity and the recorded equity point. It also checks that trade
+IDs do not repeat and that market orders do not remain pending after a step.
+The size and cash bounds stay within the supported first-batch range. Expand
+the generator and assertions as later batches add behavior.
+
+Re-run a failure by passing its artifact path to the same target:
+
+```sh
+cargo +nightly fuzz run --fuzz-dir rust/fuzz broker_accounting rust/fuzz/artifacts/broker_accounting/<artifact>
+```
+
+Include the failing artifact, the source revision and the exact command in
+the issue report. For CI, a separate Linux job can cache the pinned cargo-fuzz
+installation and Cargo build artifacts, then run the same target for 15–30
+seconds. Set a job timeout to include the first tool installation and build.
+Keep the longer run available for local or scheduled checks.
+
+The first Linux AddressSanitizer run used seed 4242 and a 60-second time
+budget. It completed 124,262 inputs in 61 seconds with no sanitizer
+findings or assertion failures. On this host, installing cargo-fuzz took
+about 35 seconds and the first instrumented build took about 41 seconds.
+A warm rebuild took about 2 seconds. These measurements support a separate,
+cached Linux CI job with a 15–30 second execution budget.
+
+For a quick build or CI check without sanitizers, stable Rust can run the same
+target with `-s none`:
+
+```sh
+cargo +stable fuzz run --fuzz-dir rust/fuzz -s none broker_accounting -- -max_total_time=60 -max_len=387 -seed=4242
+```
+
+The updated target completed 352,211 inputs in 61 seconds on this path.
+Two fixed inputs also passed on the unchanged broker and failed when the
+broker was deliberately switched from FIFO to LIFO or when explicit closes
+were appended instead of given priority. Those checks exercise ordering
+separately from aggregate P&L and total position size.

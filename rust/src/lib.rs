@@ -1,38 +1,132 @@
-use pyo3::exceptions::PyIndexError;
-use pyo3::prelude::*;
+pub mod broker;
 
-#[pyclass(module = "backtesting._native")]
-struct Broker {
-    cash: f64,
-    #[pyo3(get)]
-    equity_curve: Vec<f64>,
-}
+#[cfg(feature = "python")]
+mod python {
+    use super::broker::{Broker, BrokerError, OrderId, TradeId};
 
-#[pymethods]
-impl Broker {
-    fn step(&mut self, bar: usize, close: f64) -> PyResult<f64> {
-        let equity = self
-            .equity_curve
-            .get_mut(bar)
-            .ok_or_else(|| PyIndexError::new_err("broker bar index out of range"))?;
-        // With no open positions, the oracle marks a position of size zero.
-        let unrealized_pl = close * 0.0;
-        *equity = self.cash + unrealized_pl;
-        Ok(unrealized_pl)
+    use pyo3::exceptions::{PyIndexError, PyValueError};
+    use pyo3::prelude::*;
+
+    fn python_error(error: BrokerError) -> PyErr {
+        match error {
+            BrokerError::InvalidIndex(message) => PyIndexError::new_err(message),
+            BrokerError::InvalidValue(message) => PyValueError::new_err(message),
+            BrokerError::Unsupported(message) => Python::with_gil(|py| {
+                match py
+                    .import("backtesting.backtesting")
+                    .and_then(|module| module.getattr("UnsupportedEngineFeatureError"))
+                    .and_then(|exception| exception.call1((message,)))
+                {
+                    Ok(exception) => PyErr::from_value(exception),
+                    Err(import_error) => import_error,
+                }
+            }),
+        }
     }
-}
 
-#[pyfunction]
-fn create_broker(cash: f64, bars: usize) -> Broker {
-    Broker {
-        cash,
-        equity_curve: vec![f64::NAN; bars],
+    #[pyclass(name = "Broker", module = "backtesting._native")]
+    struct PyBroker {
+        broker: Broker,
     }
-}
 
-#[pymodule]
-fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_class::<Broker>()?;
-    module.add_function(wrap_pyfunction!(create_broker, module)?)?;
-    Ok(())
+    #[pymethods]
+    impl PyBroker {
+        #[getter]
+        fn cash(&self) -> f64 {
+            self.broker.cash()
+        }
+
+        #[getter]
+        fn equity_curve(&self) -> Vec<f64> {
+            self.broker.equity_curve().to_vec()
+        }
+
+        fn set_prices(&mut self, open: Vec<f64>, close: Vec<f64>) -> PyResult<()> {
+            self.broker.set_prices(open, close).map_err(python_error)
+        }
+
+        fn submit_order(&mut self, size: i64) -> PyResult<OrderId> {
+            self.broker.submit_order(size).map_err(python_error)
+        }
+
+        fn submit_close(&mut self, trade_id: TradeId) -> PyResult<()> {
+            self.broker.submit_close(trade_id).map_err(python_error)
+        }
+
+        fn pending_orders(&self) -> Vec<OrderId> {
+            self.broker.pending_orders()
+        }
+
+        fn active_trades(&self) -> Vec<TradeId> {
+            self.broker.active_trades()
+        }
+
+        fn closed_trades(&self) -> Vec<TradeId> {
+            self.broker.closed_trades()
+        }
+
+        fn order(&self, id: OrderId) -> PyResult<(i64, Option<TradeId>)> {
+            self.broker.order(id).map_err(python_error)
+        }
+
+        fn trade_source(&self, id: TradeId) -> PyResult<(i64, f64, usize, OrderId)> {
+            self.broker.trade_source(id).map_err(python_error)
+        }
+
+        fn trade_exit(&self, id: TradeId) -> PyResult<(Option<f64>, Option<usize>, f64)> {
+            self.broker.trade_exit(id).map_err(python_error)
+        }
+
+        fn trade_pl(&self, id: TradeId, mark: f64) -> PyResult<f64> {
+            self.broker.trade_pl(id, mark).map_err(python_error)
+        }
+
+        fn trade_return(&self, id: TradeId, mark: f64) -> PyResult<f64> {
+            self.broker.trade_return(id, mark).map_err(python_error)
+        }
+
+        fn trade_value(&self, id: TradeId, mark: f64) -> PyResult<f64> {
+            self.broker.trade_value(id, mark).map_err(python_error)
+        }
+
+        fn position_size(&self) -> i128 {
+            self.broker.position_size()
+        }
+
+        fn position_initial_value(&self) -> f64 {
+            self.broker.position_initial_value()
+        }
+
+        fn position_pl(&self, close: f64) -> f64 {
+            self.broker.position_pl(close)
+        }
+
+        fn equity(&self, close: f64) -> f64 {
+            self.broker.equity(close)
+        }
+
+        fn step(&mut self, bar: usize) -> PyResult<()> {
+            self.broker.step(bar).map_err(python_error)
+        }
+    }
+
+    #[pyfunction]
+    fn create_broker(
+        cash: f64,
+        bars: usize,
+        spread: f64,
+        fixed_commission: f64,
+        relative_commission: f64,
+    ) -> PyBroker {
+        PyBroker {
+            broker: Broker::new(cash, bars, spread, fixed_commission, relative_commission),
+        }
+    }
+
+    #[pymodule]
+    fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+        module.add_class::<PyBroker>()?;
+        module.add_function(wrap_pyfunction!(create_broker, module)?)?;
+        Ok(())
+    }
 }

@@ -299,6 +299,12 @@ http://pandas.pydata.org/pandas-docs/stable/timeseries.html#offset-aliases
                    for column in series.columns}
 
     resampled = series.resample(rule, label='right').agg(agg).dropna()
+    # For period-end rules (e.g. 'W', 'ME', 'QE'), pandas labels each bin
+    # with the midnight that starts the period's last day, yet on intraday
+    # data, the bin spans that whole day. Move such labels to the bin's
+    # last bar so the value doesn't leak into the earlier bars of the day.
+    last_bar = series.index.to_series().resample(rule, label='right').max().reindex(resampled.index)
+    resampled.index = resampled.index.putmask(last_bar > resampled.index, last_bar)
     resampled.name = _as_str(series) + '[' + rule + ']'
 
     # Check first few stack frames if we are being called from

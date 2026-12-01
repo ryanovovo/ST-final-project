@@ -1,9 +1,11 @@
+import _thread
 import inspect
 import multiprocessing as mp
 import os
 import pickle
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import warnings
@@ -13,11 +15,11 @@ from functools import partial
 from glob import glob
 from runpy import run_path
 from tempfile import NamedTemporaryFile, gettempdir
-from unittest import TestCase
+from unittest import TestCase, mock
 
 import numpy as np
 import pandas as pd
-from pandas.testing import assert_frame_equal
+from pandas.testing import assert_frame_equal, assert_series_equal
 
 from backtesting import Backtest as _Backtest, Strategy
 from backtesting._stats import compute_drawdown_duration_peaks
@@ -1026,6 +1028,28 @@ class TestOptimize(TestCase):
         with _tempfile() as f:
             bt.plot(filename=f, open_browser=False)
 
+    def test_optimize_warns_about_many_combinations(self):
+        # Coverage gap 1527->1528 (#32). The warning counts admissible combinations,
+        # so it is emitted for these 7 x 43 = 301 combinations, but not for 300 of them
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        OPT_PARAMS = {'fast': range(2, 9), 'slow': range(10, 53)}
+        grid = [(fast, slow) for fast in OPT_PARAMS['fast'] for slow in OPT_PARAMS['slow']]
+        self.assertEqual(len(grid), 301)
+
+        with self.assertWarnsRegex(UserWarning, r'^Searching for best of 301 configurations\.$'):
+            stats, heatmap = bt.optimize(**OPT_PARAMS, return_heatmap=True)
+        # It only warns; every combination is still searched, and the best one returned
+        self.assertEqual(heatmap.index.tolist(), grid)
+        self.assertEqual(heatmap.idxmax(), (stats._strategy.fast, stats._strategy.slow))
+        self.assertEqual(heatmap.max(), stats['SQN'])
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            _, heatmap = bt.optimize(**OPT_PARAMS, return_heatmap=True,
+                                     constraint=lambda p: (p.fast, p.slow) != (8, 52))
+        self.assertEqual([str(w.message) for w in caught if issubclass(w.category, UserWarning)], [])
+        self.assertEqual(heatmap.index.tolist(), grid[:-1])
+
     def test_method_sambo(self):
         bt = Backtest(GOOG.iloc[:100], SmaCross, finalize_trades=True)
         res, heatmap, sambo_results = bt.optimize(
@@ -1042,6 +1066,80 @@ class TestOptimize(TestCase):
         self.assertGreater(heatmap.min(), -2)
         self.assertEqual(-sambo_results.fun, heatmap.max())
         self.assertEqual(heatmap.index.tolist(), heatmap.dropna().index.unique().tolist())
+
+    def test_method_sambo_without_heatmap(self):
+        # Coverage gap 1626->1633 (#32)
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        OPT_PARAMS = dict(fast=range(2, 10), slow=range(10, 30), method='sambo',
+                          max_tries=10, random_state=0)
+        _, _, expected = bt.optimize(**OPT_PARAMS, return_heatmap=True, return_optimization=True)
+        expected_params = tuple(expected.x)
+
+        stats = bt.optimize(**OPT_PARAMS)
+        self.assertIsInstance(stats, pd.Series)
+        self.assertEqual((stats._strategy.fast, stats._strategy.slow), expected_params)
+
+        stats, result = bt.optimize(**OPT_PARAMS, return_optimization=True)
+        self.assertIsInstance(stats, pd.Series)
+        self.assertEqual((stats._strategy.fast, stats._strategy.slow), expected_params)
+        self.assertIs(type(result), type(expected))
+        np.testing.assert_array_equal(result.xv, expected.xv)
+        np.testing.assert_array_equal(result.funv, expected.funv)
+
+    def test_method_sambo_datetime_and_float_params(self):
+        # Coverage gaps 1582->1585 and 1589->1590 (#32). SAMBO doesn't support
+        # datetime64 and timedelta64, so their values are searched as integers in their
+        # unit (days here), and strategies get these integers, not dates (a TODO in
+        # `optimize`). Float values are searched as a continuous range
+        class S(Strategy):
+            hold = start = frac = None
+
+            def init(self):
+                pass
+
+            def next(self):
+                pass
+
+        import sambo
+        with mock.patch.object(sambo, 'minimize', wraps=sambo.minimize) as minimize:
+            stats, result = Backtest(SHORT_DATA, S).optimize(
+                hold=np.array([1, 3], dtype='timedelta64[D]'),
+                start=np.array(['2020-01-01', '2020-01-04'], dtype='datetime64[D]'),
+                frac=[.1, .9],
+                method='sambo', max_tries=8, random_state=0, return_optimization=True)
+        bounds = minimize.call_args.kwargs['bounds']
+        # The upper bound of integers is exclusive; 2020-01-01 is 18262 days since the epoch
+        self.assertEqual(bounds, [(1, 4), (18262, 18266), (.1, .9)])
+        # As plain integers; the comparison above would also pass with timedelta64[D] values
+        self.assertEqual(np.array(bounds[:2]).dtype.kind, 'i')
+
+        hold, start, frac = map(np.array, zip(*result.xv.tolist()))
+        self.assertEqual((hold.dtype.kind, start.dtype.kind, frac.dtype.kind), ('i', 'i', 'f'))
+        self.assertLessEqual(set(hold), {1, 2, 3})
+        self.assertLessEqual(set(start), {18262, 18263, 18264, 18265})
+        self.assertTrue(((frac >= .1) & (frac <= .9)).all())
+        self.assertFalse(np.isin(frac, [.1, .9]).all())  # Values in between are tried, too
+        self.assertEqual([stats._strategy.hold, stats._strategy.start, stats._strategy.frac],
+                         result.x.tolist())
+
+    def test_method_skopt_is_deprecated_alias_of_sambo(self):
+        # Coverage gap 1486->1487 (#32)
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        OPT_PARAMS = dict(fast=range(2, 10), slow=range(10, 30), max_tries=10, random_state=0,
+                          return_heatmap=True, return_optimization=True)
+        with self.assertWarnsRegex(DeprecationWarning,
+                                   r'^`Backtest\.optimize\(method="skopt"\)` is deprecated\. '
+                                   r'Use `method="sambo"`\.$') as cm:
+            # `return_optimization` is only valid with SAMBO, so the alias is resolved before that check
+            stats, heatmap, result = bt.optimize(method='skopt', **OPT_PARAMS)
+        self.assertEqual(cm.filename, __file__)  # Points at the caller
+
+        expected_stats, expected_heatmap, expected = bt.optimize(method='sambo', **OPT_PARAMS)
+        self.assertEqual(result.nfev, 10)
+        np.testing.assert_array_equal(result.xv, expected.xv)
+        pd.testing.assert_series_equal(heatmap, expected_heatmap)
+        self.assertEqual((stats._strategy.fast, stats._strategy.slow),
+                         (expected_stats._strategy.fast, expected_stats._strategy.slow))
 
     def test_max_tries(self):
         bt = Backtest(GOOG.iloc[:100], SmaCross)
@@ -1064,6 +1162,16 @@ class TestOptimize(TestCase):
         bt = Backtest(GOOG.iloc[:100], SmaCross)
         self.assertRaises(AttributeError, bt.optimize, foo=range(3))
         self.assertRaises(ValueError, bt.optimize, fast=[])
+
+    def test_optimize_invalid_method(self):
+        # Coverage gap 1640->1643 (#32)
+        bt = Backtest(GOOG.iloc[:100], SmaCross)
+        for method in ('random', 'Grid', 'SAMBO', '', None):
+            with self.subTest(method=method):
+                with self.assertRaises(ValueError) as cm:
+                    bt.optimize(fast=[2], slow=[10], method=method)
+                self.assertEqual(str(cm.exception), f"Method should be 'grid' or 'sambo', not {method!r}")
+        self.assertIsNone(bt._results)  # Rejected before any run
 
     def test_optimize_no_trades(self):
         bt = Backtest(GOOG, SmaCross)
@@ -1472,6 +1580,39 @@ class TestLib(TestCase):
                                             r'Indicator "invalid\(C\[W\]\)" error') as cm:
                     Backtest(GOOG.iloc[:100], S).run()
                 self.assertIsInstance(cm.exception.__cause__, AttributeError)
+
+    def test_resample_apply_no_lookahead(self):
+        # Close rises by 1 each bar, so a value above the bar's close comes from a later bar.
+        # Period-end rules show a period's value from its last bar on, as they do on daily data;
+        # other rules show it from the first bar of the next period
+        def assert_shown_from(index, rule, last_bars, next_bar=False):
+            close = pd.Series(np.arange(1., len(index) + 1), index=index, name='Close')
+            res = resample_apply(rule, None, close)
+            self.assertLessEqual((res - close).max(), 0, 'look-ahead in bars')
+            expected = close.where(last_bars).ffill()
+            assert_series_equal(res, expected.shift() if next_bar else expected, check_names=False)
+
+        hourly = pd.date_range('2024-01-01', periods=24 * 120, freq='h')
+        last_hour = hourly.hour == 23
+        for rule, last_bars in (('W', last_hour & (hourly.dayofweek == 6)),
+                                ('ME', last_hour & hourly.is_month_end),
+                                ('QE', last_hour & hourly.is_quarter_end)):
+            with self.subTest(rule=rule, data='hourly'):
+                assert_shown_from(hourly, rule, last_bars)
+
+        # Other rules on intraday data, and period-end rules on daily data, were never affected
+        for rule, last_bars in (('h', np.full(len(hourly), True)),
+                                ('4h', hourly.hour % 4 == 3),
+                                ('D', last_hour)):
+            with self.subTest(rule=rule, data='hourly'):
+                assert_shown_from(hourly, rule, last_bars, next_bar=True)
+
+        daily = pd.date_range('2024-01-01', periods=366, freq='D')
+        for rule, last_bars in (('W', daily.dayofweek == 6),
+                                ('ME', daily.is_month_end),
+                                ('QE', daily.is_quarter_end)):
+            with self.subTest(rule=rule, data='daily'):
+                assert_shown_from(daily, rule, last_bars)
 
     def test_plot_heatmaps(self):
         bt = Backtest(GOOG, SmaCross)
@@ -2090,6 +2231,261 @@ class TestKnownBugs(TestCase):
 
         Backtest(data, S).run()
         self.assertEqual(seen, labels[1:].tolist())
+
+    @staticmethod
+    def _buy_and_hold_stats(rule):
+        """Stats of buying and holding GOOG resampled to `rule` bars."""
+        class BuyAndHold(Strategy):
+            def init(self):
+                pass
+
+            def next(self):
+                if not self.position:
+                    self.buy()
+
+        return Backtest(GOOG.resample(rule).agg(OHLCV_AGG).dropna(), BuyAndHold).run()
+
+    def test_annualized_return_standard_periods(self):
+        """
+        Preconditions of `test_annualized_return_nonstandard_periods`: on daily,
+        weekly and monthly bars, which are annualized right, the annualized return
+        of buying and holding is within a percentage point of its CAGR. They are
+        checked here, in a passing test, as a failed assertion in a test marked
+        `expectedFailure` would go unnoticed. This also guards a fix against
+        changing the results of these periods.
+
+        https://github.com/ryanovovo/ST-final-project/issues/16
+        """
+        for rule in ('D', 'W', 'ME'):
+            with self.subTest(rule=rule):
+                stats = self._buy_and_hold_stats(rule)
+                self.assertAlmostEqual(stats['Return (Ann.) [%]'], stats['CAGR [%]'], delta=1)
+
+    @unittest.expectedFailure
+    def test_annualized_return_nonstandard_periods(self):
+        """
+        Bars of periods other than 1, 7, 31 or 365 days are annualized as if 252 or 365 made a year.
+
+        This inflates the annualized return, and the volatility and ratios computed from it.
+        https://github.com/ryanovovo/ST-final-project/issues/16
+        """
+        for rule in ('2D', '2W', 'QE', '2QE'):
+            with self.subTest(rule=rule):
+                stats = self._buy_and_hold_stats(rule)
+                self.assertAlmostEqual(stats['Return (Ann.) [%]'], stats['CAGR [%]'], delta=1)
+
+    def test_random_ohlc_data_random_state_is_reproducible(self):
+        """
+        The same `random_state` gives the same data, and another one other data.
+        A counter-example to guard a fix of `test_random_ohlc_data_random_state_draws_differ`
+        against simply ignoring `random_state`.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        data = GOOG.iloc[:100]
+
+        def draws(random_state):
+            generator = random_ohlc_data(data, random_state=random_state)
+            return [next(generator) for _ in range(2)]
+
+        for draw, same_draw in zip(draws(1), draws(1)):
+            assert_frame_equal(draw, same_draw)
+        self.assertFalse(draws(1)[0].equals(draws(2)[0]))
+
+    @unittest.expectedFailure
+    def test_random_ohlc_data_random_state_draws_differ(self):
+        """
+        With a fixed `random_state`, `random_ohlc_data` yields the same data on every draw.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        generator = random_ohlc_data(GOOG.iloc[:100], random_state=1)
+        self.assertFalse(next(generator).equals(next(generator)))
+
+    @unittest.expectedFailure
+    def test_random_ohlc_data_frac(self):
+        """
+        `random_ohlc_data` raises `ValueError: Length mismatch` for any `frac` other
+        than 1, though the docs say that values greater than 1 oversample.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        data = GOOG.iloc[:100]
+        for frac in (.5, 2):
+            with self.subTest(frac=frac):
+                new_data = next(random_ohlc_data(data, frac=frac, random_state=0))
+                self.assertEqual(new_data.shape, (frac * len(data), len(data.columns)))
+
+    @unittest.expectedFailure
+    def test_FractionalBacktest_unsorted_data(self):
+        """
+        `FractionalBacktest` runs on its own copy of the data, which it doesn't
+        sort like `Backtest` does, so unsorted data is backtested in its given order.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        # As `TestBacktest.test_data_unsorted_index_is_sorted`
+        data = GOOG.iloc[:100]
+        expected = FractionalBacktest(data, SmaCross, fractional_unit=.01,
+                                      finalize_trades=True).run(fast=2, slow=5)
+
+        with self.assertWarnsRegex(UserWarning, 'not sorted in ascending order'):
+            bt = FractionalBacktest(data.iloc[::-1], SmaCross, fractional_unit=.01,
+                                    finalize_trades=True)
+        stats = bt.run(fast=2, slow=5)
+        self.assertEqual(stats['Start'], data.index[0])
+        self.assertEqual(stats['End'], data.index[-1])
+        assert_frame_equal(stats._trades, expected._trades)
+        assert_frame_equal(stats._equity_curve, expected._equity_curve)
+
+    @unittest.expectedFailure
+    def test_FractionalBacktest_without_volume(self):
+        """
+        `FractionalBacktest` raises `KeyError: 'Volume'` on data without
+        a `Volume` column, which `Backtest` takes as optional.
+
+        https://github.com/ryanovovo/ST-final-project/issues/20
+        """
+        data = GOOG.iloc[:100]
+        expected = FractionalBacktest(data, SmaCross, fractional_unit=.01,
+                                      finalize_trades=True).run(fast=2, slow=5)
+
+        stats = FractionalBacktest(data.drop(columns='Volume'), SmaCross, fractional_unit=.01,
+                                   finalize_trades=True).run(fast=2, slow=5)
+        assert_frame_equal(stats._trades, expected._trades)
+        assert_frame_equal(stats._equity_curve, expected._equity_curve)
+
+    @unittest.expectedFailure
+    def test_TrailingStrategy_atr_no_lookahead(self):
+        """
+        `TrailingStrategy` back-fills the ATR of its first `periods` bars, so
+        their trailing stop-loss is set from the ranges of bars still to come.
+
+        https://github.com/ryanovovo/ST-final-project/issues/36
+        """
+        n = 300
+        close = np.full(n, 1000.)
+
+        def stop_losses(spike):
+            """Stop-losses set on the bars before bar 50, which has a `spike` in its high."""
+            high = close + .5
+            high[50] += spike
+            df = pd.DataFrame({'Open': close, 'High': high, 'Low': close - .5, 'Close': close},
+                              index=pd.date_range('2020', periods=n))
+            sls = {}
+
+            class S(TrailingStrategy):
+                def next(self):
+                    super().next()
+                    if not self.position:
+                        self.buy(size=1)
+                    elif len(self.data) <= 50:
+                        sls[len(self.data) - 1] = self.trades[0].sl
+
+            Backtest(df, S).run()
+            return pd.Series(sls)
+
+        pd.testing.assert_series_equal(stop_losses(spike=500), stop_losses(spike=0))
+
+    @unittest.expectedFailure
+    def test_TrailingStrategy_long_sl_not_negative(self):
+        """
+        `TrailingStrategy` sets a long trade's stop-loss `n_atr` ATRs below the close,
+        which on volatile, low-priced data is negative and crashes `run()` with `AssertionError`.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/36
+        """
+        n = 300
+        close = 10 + np.sin(np.arange(n)) * .1
+        df = pd.DataFrame({'Open': close, 'High': close + 3, 'Low': close - 3, 'Close': close},
+                          index=pd.date_range('2020', periods=n))
+        sls = []
+
+        class S(TrailingStrategy):
+            def next(self):
+                super().next()
+                if not self.position:
+                    self.buy(size=1)
+                sls.extend(trade.sl for trade in self.trades)
+
+        Backtest(df, S).run()
+        self.assertTrue(sls)
+        self.assertTrue(all(sl is None or sl > 0 for sl in sls), sls)
+
+    @unittest.expectedFailure
+    def test_resample_apply_shallow_call_stack(self):
+        """
+        `resample_apply` looks for a calling `Strategy` up to four frames up the call stack,
+        and raises `AttributeError` when the stack is shallower, as when called from a function
+        at a script's module level.
+
+        https://github.com/ryanovovo/ST-final-project/issues/37
+        """
+        series = GOOG.Close.iloc[:100]
+        outcome = {}
+        done = threading.Event()
+
+        def shallow():
+            try:
+                outcome['result'] = resample_apply('W', SMA, series, 3)
+            except Exception as e:
+                outcome['error'] = e
+            finally:
+                done.set()
+
+        # A new low-level thread starts with an empty call stack, as a script's module level does
+        _thread.start_new_thread(shallow, ())
+        done.wait()
+        if 'error' in outcome:
+            raise outcome['error']
+        # Called deeper in the stack, here, it works
+        pd.testing.assert_series_equal(outcome['result'], resample_apply('W', SMA, series, 3))
+
+    @unittest.expectedFailure
+    def test_resample_apply_partial(self):
+        """
+        `resample_apply` names its wrapper after `func.__name__`, which a
+        `functools.partial` doesn't have, so it raises `AttributeError`.
+
+        Should the fix raise a clear error instead, assert that error here.
+        https://github.com/ryanovovo/ST-final-project/issues/37
+        """
+        class S(Strategy):
+            def init(self):
+                self.sma = resample_apply('W', SMA, self.data.Close, 3)
+                self.sma_partial = resample_apply('W', partial(SMA, n=3), self.data.Close)
+
+            def next(self):
+                pass
+
+        stats = Backtest(GOOG.iloc[:100], S).run()
+        np.testing.assert_array_equal(stats._strategy.sma_partial, stats._strategy.sma)
+
+    @unittest.expectedFailure
+    def test_compute_stats_trades_equity_while_open(self):
+        """
+        `compute_stats(trades=...)` adds a trade's whole PnL to the equity on its entry bar,
+        so the equity curve and drawdowns don't follow the price while the trade is open.
+
+        https://github.com/ryanovovo/ST-final-project/issues/38
+        """
+        class OneTrade(Strategy):
+            def init(self):
+                pass
+
+            def next(self):
+                if len(self.data) == 10:
+                    self.buy(size=1)
+                if len(self.data) == 60:
+                    self.position.close()
+
+        data = GOOG.iloc[:100]
+        stats = Backtest(data, OneTrade).run()
+        # All trades, so the same statistics, as in `TestLib.test_compute_stats_without_trades`
+        same_stats = compute_stats(stats=stats, trades=stats._trades, data=data)
+        np.testing.assert_allclose(same_stats._equity_curve.Equity, stats._equity_curve.Equity)
+        self.assertAlmostEqual(same_stats['Max. Drawdown [%]'], stats['Max. Drawdown [%]'])
 
 
 class TestDocs(TestCase):
