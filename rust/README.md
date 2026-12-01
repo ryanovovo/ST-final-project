@@ -156,4 +156,6 @@ separately from aggregate P&L and total position size.
 The 80,200-input smoke run on the conditional-order implementation reused the
 market-order generator. It checked that the updated broker continues to handle
 market orders and accounting under fuzzing. Limit, stop and SL/TP matching are
-covered by the fixed Python/Rust cases in `test_native.py`.
+covered by the fixed Python/Rust cases in `test_native.py`. Formal acceptance
+of the conditional-order batch remains tracked by #47: re-run the differential
+suite against the integrated master revision before closing #45.
