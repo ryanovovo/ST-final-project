@@ -307,7 +307,7 @@ def altered_equity(outcome):
     return Outcome(result, warning_categories=outcome.warning_categories)
 
 
-@settings(max_examples=25, deadline=None)
+@settings(deadline=None)
 @given(data=ohlc_data(), strategy=st.sampled_from(STRATEGIES))
 def test_python_matches_python(data, strategy):
     options = {"cash": 10000, "commission": 0.001, "finalize_trades": True}
@@ -436,7 +436,7 @@ def test_hypothesis_shrinks_actual_mismatch(tmp_path):
 
 
 @given(data=ohlc_data())
-@settings(max_examples=25, deadline=None)
+@settings(deadline=None)
 def test_ohlc_generator_invariants(data):
     assert (data["High"] >= data[["Open", "Close"]].max(axis=1)).all()
     assert (data["Low"] <= data[["Open", "Close"]].min(axis=1)).all()

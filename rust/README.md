@@ -159,3 +159,38 @@ market orders and accounting under fuzzing. Limit, stop and SL/TP matching are
 covered by the fixed Python/Rust cases in `test_native.py`. Formal acceptance
 of the conditional-order batch remains tracked by #47: re-run the differential
 suite against the integrated master revision before closing #45.
+
+## Differential tests (#48)
+
+`backtesting/test/test_differential.py` compares the Python and Rust engines on
+generated inputs. Build the native module first, as above: the tests that run
+Rust skip without it. The CI job `differential` runs the same commands, and also
+fails if any test is skipped:
+
+```sh
+uv run --no-sync python -c "import backtesting._native"
+DIFF_FAILURE_DIR=diff-failures uv run --no-sync python -m pytest \
+    backtesting/test/test_differential.py -v -rs --tb=short \
+    --hypothesis-profile=ci --junitxml=diff-failures/junit.xml
+```
+
+The Hypothesis profiles are defined in `backtesting/test/conftest.py`:
+
+- `ci` runs a fixed number of examples with `derandomize=True`, so every run of
+  the same commit tests the same examples. Pull requests use it.
+- `thorough` runs ten times as many random examples. The monthly scheduled CI run
+  uses it. To run it by hand:
+
+  ```sh
+  uv run --no-sync python -m pytest backtesting/test/test_differential.py --hypothesis-profile=thorough
+  ```
+
+Without `--hypothesis-profile`, Hypothesis runs its `default` profile (100 random
+examples), or `ci` when the `CI` environment variable is set.
+
+When the job fails, it uploads the `differential-failure-attempt-<n>` artifact:
+`pytest.log` and `junit.xml`, plus `failing_ohlc.csv` and `failure.json` from
+tests that save their input to `DIFF_FAILURE_DIR`. To replay a failure, run the
+`ci` command above on the same commit; it repeats the same examples. A failing
+Hypothesis test also prints a `@reproduce_failure(...)` decorator in `pytest.log`;
+add it to the test temporarily to rerun exactly that example.
