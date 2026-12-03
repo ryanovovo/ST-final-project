@@ -425,10 +425,10 @@ class Order:
         return '<Order {}>'.format(', '.join(f'{param}={try_(lambda: round(value, 5), value)!r}'
                                              for param, value in (
                                                  ('size', self.size),
-                                                 ('limit', self.__limit_price),
-                                                 ('stop', self.__stop_price),
-                                                 ('sl', self.__sl_price),
-                                                 ('tp', self.__tp_price),
+                                                 ('limit', self.limit),
+                                                 ('stop', self.stop),
+                                                 ('sl', self.sl),
+                                                 ('tp', self.tp),
                                                  ('contingent', self.is_contingent),
                                                  ('tag', self.__tag),
                                              ) if value is not None))  # noqa: E126
@@ -1134,10 +1134,29 @@ class _RustOrder(Order):
     def size(self) -> float:
         return float(self._broker._core.order(self._id)[0])
 
+    @property
+    def limit(self):
+        return self._broker._core.order_prices(self._id)[0]
+
+    @property
+    def stop(self):
+        return self._broker._core.order_prices(self._id)[1]
+
+    @property
+    def sl(self):
+        return self._broker._core.order_prices(self._id)[2]
+
+    @property
+    def tp(self):
+        return self._broker._core.order_prices(self._id)[3]
+
+    @property
+    def is_contingent(self):
+        _, parent_id = self._broker._core.order(self._id)
+        return parent_id is not None and self._id in self._broker._core.trade_contingent(parent_id)
+
     def cancel(self):
-        if self._id not in self._broker._core.pending_orders():
-            raise ValueError("list.remove(x): x not in list")
-        raise UnsupportedEngineFeatureError("Rust broker does not support Order.cancel() for pending orders")
+        self._broker._core.cancel(self._id)
 
 
 class _RustTrade(Trade):
@@ -1153,8 +1172,8 @@ class _RustTrade(Trade):
 
     @property
     def exit_price(self):
-        price = self._broker._core.trade_exit(self._id)[0]
-        return None if price is None else self._broker._open_dtype.type(price)
+        price, _, _, at_open = self._broker._core.trade_exit(self._id)
+        return self._broker._open_dtype.type(price) if at_open else price
 
     @property
     def exit_bar(self):
@@ -1184,25 +1203,29 @@ class _RustTrade(Trade):
 
     @property
     def sl(self):
-        return None
+        order_id, _ = self._broker._core.trade_contingent(self._id)
+        return None if order_id is None else self._broker._core.order_prices(order_id)[1]
 
     @sl.setter
     def sl(self, price):
-        if price is not None:
-            raise UnsupportedEngineFeatureError("Rust broker does not support stop-loss orders")
+        self._set_contingent(True, price)
 
     @property
     def tp(self):
-        return None
+        _, order_id = self._broker._core.trade_contingent(self._id)
+        return None if order_id is None else self._broker._core.order_prices(order_id)[0]
 
     @tp.setter
     def tp(self, price):
-        if price is not None:
-            raise UnsupportedEngineFeatureError("Rust broker does not support take-profit orders")
+        self._set_contingent(False, price)
+
+    def _set_contingent(self, is_stop, price):
+        assert price is None or 0 < price < np.inf, f'Make sure 0 < price < inf! price: {price}'
+        self._broker._core.set_contingent(self._id, is_stop, price)
 
 
 class _RustBroker:
-    """Expose the Python strategy interface to the native market-order broker."""
+    """Expose the Python strategy interface to the native order broker."""
 
     def __init__(self, *, data, cash, spread, commission, margin,
                  trade_on_close, hedging, exclusive_orders, index):
@@ -1227,6 +1250,7 @@ class _RustBroker:
 
         self._core = create_broker(cash, len(index), spread, fixed, relative)
         self._data = data
+        self._spread = spread
         self._tags: dict[int, object] = {}
         self._order_proxies: WeakValueDictionary[int, _RustOrder] = WeakValueDictionary()
         self._trade_proxies: WeakValueDictionary[int, _RustTrade] = WeakValueDictionary()
@@ -1237,9 +1261,12 @@ class _RustBroker:
 
     def set_prices(self):
         prices = []
-        for column in ('Open', 'Close'):
+        for column in ('Open', 'High', 'Low', 'Close'):
             values = self._data.df[column].to_numpy()
-            if values.dtype.kind not in 'if' or values.dtype.itemsize != 8:
+            # NumPy compares a Python price to a narrower float scalar in the
+            # scalar's dtype. Widening the bar first can change a boundary hit.
+            needs_64_bits = values.dtype.kind == 'f' or column in ('Open', 'Close')
+            if values.dtype.kind not in 'if' or (needs_64_bits and values.dtype.itemsize != 8):
                 raise UnsupportedEngineFeatureError(
                     f"Rust broker does not support {column} dtype {values.dtype}"
                 )
@@ -1307,20 +1334,39 @@ class _RustBroker:
         return self._core.equity_curve
 
     def next(self):
-        self._core.step(len(self._data) - 1)
+        self._core.step(len(self._data) - 1, self._warn_contingent)
+
+    def _warn_contingent(self):
+        warnings.warn(
+            f"({self._data.index[-1]}) A contingent SL/TP order would execute in the "
+            "same bar its parent stop/limit order was turned into a trade. "
+            "Since we can't assert the precise intra-candle "
+            "price movement, the affected SL/TP order will instead be executed on "
+            "the next (matching) price/bar, making the result (of this trade) "
+            "somewhat dubious. "
+            "See https://github.com/kernc/backtesting.py/issues/119",
+            UserWarning)
 
     def new_order(self, size: float, limit: Optional[float] = None,
                   stop: Optional[float] = None, sl: Optional[float] = None,
                   tp: Optional[float] = None, tag: object = None) -> Order:
-        if any(price is not None for price in (limit, stop, sl, tp)):
-            raise UnsupportedEngineFeatureError("Rust broker supports only market orders without SL/TP")
         size = float(size)
         if np.isfinite(size) and abs(size) >= 1 and not size.is_integer():
             raise ValueError("Order size must be a whole number of units")
         if not size.is_integer() or abs(size) > 2 ** 53:
             raise UnsupportedEngineFeatureError("Rust broker supports only integer orders up to 2**53 units")
         assert size != 0, size
-        order_id = self._core.submit_order(int(size))
+        stop = stop and float(stop)
+        limit = limit and float(limit)
+        sl = sl and float(sl)
+        tp = tp and float(tp)
+        reference = limit or stop or self.last_price * (1 + copysign(self._spread, size))
+        if size > 0:
+            if not (sl or -np.inf) < reference < (tp or np.inf):
+                raise ValueError(f"Long orders require: SL ({sl}) < LIMIT ({reference}) < TP ({tp})")
+        elif not (tp or -np.inf) < reference < (sl or np.inf):
+            raise ValueError(f"Short orders require: TP ({tp}) < LIMIT ({reference}) < SL ({sl})")
+        order_id = self._core.submit_order(int(size), limit, stop, sl, tp)
         self._tags[order_id] = tag
         return self._order(order_id)
 
@@ -1358,7 +1404,8 @@ class Backtest:
     _subclass_ (not an instance).
 
     `engine` selects the `python` (default) or `rust` broker. The Rust broker
-    currently supports integer market orders and basic accounting.
+    supports integer market, limit, stop and stop-limit orders, including SL/TP,
+    with basic accounting.
 
     `cash` is the initial cash to start with.
 
