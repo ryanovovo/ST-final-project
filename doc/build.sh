@@ -22,7 +22,7 @@ mkdir -p "$BUILDROOT"
 rm -r "$BUILDROOT" 2>/dev/null || true
 pushd "$DOCROOT/.." >/dev/null
 pdoc3 --html \
-     ${IS_RELEASE+--template-dir "$DOCROOT/pdoc_template"} \
+     ${IS_RELEASE:+--template-dir "$DOCROOT/pdoc_template"} \
      --output-dir "$BUILDROOT" \
      backtesting
 popd >/dev/null
@@ -50,18 +50,6 @@ PYTHONWARNINGS='ignore::UserWarning,ignore::RuntimeWarning' \
     time jupyter-nbconvert --execute --to=html \
         --ExecutePreprocessor.timeout=300 \
         --output-dir="$BUILDROOT/examples" "$DOCROOT/examples"/*.ipynb
-
-
-if [ "$IS_RELEASE" ]; then
-    echo -e '\nAdding GAnalytics code\n'
-
-    ANALYTICS="<script async src='https://www.googletagmanager.com/gtag/js?id=G-C4YF12M4PY'></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-C4YF12M4PY');</script>"
-    find "$BUILDROOT" -name '*.html' -print0 |
-        xargs -0 -- sed -i "s#</head>#$ANALYTICS</head>#i"
-    ANALYTICS='<script data-ad-client="ca-pub-2900001379782823" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>'
-    find "$BUILDROOT" -name '*.html' -print0 |
-        xargs -0 -- sed -i "s#</head>#$ANALYTICS</head>#i"
-fi
 
 
 echo
