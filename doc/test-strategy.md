@@ -4,6 +4,8 @@
 > 第 2 節的風險等級是初步評估，需要全組確認。
 > 第 5.2 節的測試數與覆蓋率以 `master` 的 `409234e`（已合併 PR #54、#55、#56、#70、#71）為準。之後 PR #69（已知 bug 的重現測試）與 PR #62（#23 的例外相容性）也已合併；PR #64、#65、#66 仍在審查中。
 
+> **2026-12-04 原生引擎補充：** 上述狀態及本文件的量測表保留原始日期口徑；#64、#65、#66、#73、#74、#80 現已合併，#48 的差分 CI job 已完成。最新的原生引擎範圍、profiling、fuzz 證據、版本與驗收限制整理於 [原生引擎報告材料](native-engine-evidence.md)。#90/#91 的本機證據不代表 #47 正式驗收已完成，required check 仍由 #47 追蹤，亦不更新此處歷史覆蓋率或 mutation score。
+
 本文件是期末報告的 Test Strategy Document 章節，說明本專題如何決定「測什麼、怎麼測、測到什麼程度」。四個必要部分分別在第 2 到 5 節。
 
 撮合與帳務的完整行為記錄在 [`doc/architecture.md`](architecture.md)。本文件的表格只摘錄分類所需的行為，兩者不一致時以 `architecture.md` 與程式碼為準。
@@ -295,7 +297,7 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 
 ### 5.4 Fuzzing 的設計
 
-> **待補結果。** 由 #42 建立 cargo-fuzz 環境。
+> **#42 已合併。** 共用純 Rust broker 的 cargo-fuzz 環境已由 PR #73 建立；首輪 ASan 執行 124,262 inputs／61 秒，沒有 sanitizer findings 或 assertion failures。固定輸入與純 Rust 單元測試的後續在 #89／PR #90，來源提交、重放方法與覆蓋限制見[原生引擎報告材料](native-engine-evidence.md)。
 
 - Fuzz target 直接呼叫 Rust 層，不經過 Python。
 - 輸入要能產生合法的 OHLC 與訂單序列。
