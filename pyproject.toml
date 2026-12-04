@@ -114,4 +114,8 @@ pytest_add_cli_args_test_selection = [
     "--deselect", "backtesting/test/_test.py::TestDocs",
     "--deselect", "backtesting/test/_test.py::TestLib::test_MultiBacktest",
     "--deselect", "backtesting/test/_test.py::TestKnownBugs",
+    # Asserts that the deprecation warning points at the calling test file. mutmut's trampoline
+    # adds a stack frame, so the warning points into mutmut and the test always fails there.
+    # It tests Backtest.optimize, which is outside the mutated classes.
+    "--deselect", "backtesting/test/_test.py::TestOptimize::test_method_skopt_is_deprecated_alias_of_sambo",
 ]
