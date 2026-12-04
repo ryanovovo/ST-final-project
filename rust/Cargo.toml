@@ -13,3 +13,8 @@ python = ["dep:pyo3"]
 
 [dependencies]
 pyo3 = { version = "0.24", features = ["extension-module"], optional = true }
+
+[lints.clippy]
+# The PyO3 methods return plain tuples to Python, e.g. four optional order prices.
+# Naming each tuple only to satisfy this lint would not make the bindings clearer.
+type_complexity = "allow"
