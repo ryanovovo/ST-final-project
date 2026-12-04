@@ -93,10 +93,10 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 | R9 | `trade_on_close` 的成交價與紀錄的 bar 不一致 | 3.3；第 5 節第 8 項 | 中 | 高 | 中 | 既有測試 `test_trade_on_close_closes_trades_on_close`；PR #56 的 `test_broker_params`；差分測試（#46） |
 | R10 | 收尾（`finalize_trades`）的成交價與最後一根下的單處理不一致 | 2；第 5 節第 8、9 項 | 中 | 高 | 中 | PR #64 已有最後一根下單的固定對照案例，待合併；正式的差分驗收在 #47；B15 |
 | R11 | 手續費的計算時機或統計方式不一致：開倉與平倉各收一次，部分平倉會重複統計 | 4.2；第 5 節第 5 項 | 中 | 高 | 中 | 差分測試比對現金與 `Commissions [$]`（#44、#46） |
-| R12 | 部分平倉時，SL／TP 單的數量沒有跟著縮小 | 4.1；`mutation-0.6.6.md` | 中 | 高 | 中 | 目前沒有測試（`_reduce_trade` 的 mutant 15–18、22、23 存活）；差分測試（#46） |
+| R12 | 部分平倉時，SL／TP 單的數量沒有跟著縮小 | 4.1；`mutation-0.6.6.md` | 中 | 高 | 中 | Python 引擎：`test_partial_close_shrinks_sl_tp_orders`（#77），殺死 `_reduce_trade` 的 mutant 15–18、22、23；差分測試（#46） |
 | R13 | 只有一個方向寫錯：多方有測試，對應的空方分支沒有 | `coverage-gaps-0.6.6.md` | 中 | 高 | 中 | PR #54、#55 的空方測試；差分測試產生多空兩個方向 |
 | R14 | 價格參數為 `0` 時，撮合把該條件當成「未設定」，但待處理單仍讀得到原值：`buy(limit=0)`、`stop=0`、`sl=0` 都成交為一般市價單；`buy(stop=0, limit=99)` 排隊時 `order.stop == 0`，並照限價單的規則撮合。`trade.sl = 0` 則會丟 `AssertionError`。原生層用可空型別表示時容易不一致 | `backtesting.py` 的 `new_order`、`_process_orders` | 中 | 高 | 中 | 待補；差分測試的輸入要包含 `0`。#45 支援後，#47 要同時比對待處理訂單的屬性與成交結果 |
-| R15 | `tag` 沒有傳到平倉單與 SL／TP 單 | `mutation-0.6.6.md` | 中 | 高 | 中 | Python 端目前沒有測試（4 個 mutant 存活）。這些 mutant 不會改變交易紀錄的 `Tag`，要逐根比對待處理訂單的 `tag` 才看得出來（R31）。平倉單的 `tag` 在 PR #64 已有固定對照案例，待合併；SL／TP 單的 `tag` 案例待 #45；正式的差分驗收在 #47 |
+| R15 | `tag` 沒有傳到平倉單與 SL／TP 單 | `mutation-0.6.6.md` | 中 | 高 | 中 | 這些 mutant 不會改變交易紀錄的 `Tag`，要比對待處理訂單的 `tag` 才看得出來（R31）。Python 引擎由 #77 的 `test_contingent_and_close_orders_carry_the_trade_tag` 比對 SL、TP 與平倉單的 `tag`，殺死原本存活的 4 個 mutant。平倉單的 `tag` 在 PR #64 已有固定對照案例，待合併；SL／TP 單的 `tag` 案例待 #45；正式的差分驗收在 #47 |
 | R16 | 原生引擎對不支援的設定沒有拒絕，而是靜默產生不同結果 | 7.5 | 中 | 高 | 中 | 既有測試 `test_unsupported_settings_fail_before_strategy_init`；#23 決定以專用的 `backtesting.UnsupportedEngineFeatureError` 拒絕（`architecture.md` 6.6） |
 | R17 | 浮點數的微小差異被放大成離散差異：比例下單取整後差 1 單位、回撤期間長度改變 | #24；PR #65 的 review | 中 | 高 | 中 | 規格需要明訂衍生欄位的處理方式（待 #24）；交易數量、成交 bar 等離散欄位一律精確比較，不能因為上游的浮點數在容忍範圍內就放過；B8 |
 | R18 | 浮點數運算順序不同，造成最後幾位數的差異 | #24 | 高 | 中 | 中 | 差分測試的誤差容忍（PR #65，待 #24 定案） |
@@ -206,7 +206,7 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 
 **空方是漏掉的等價類別。** 覆蓋率缺口分析（`benchmarks/results/coverage-gaps-0.6.6.md`）發現，實際的缺口集中在空方路徑：多方都有測試，對應的空方分支沒有。原生引擎如果只在一個方向寫錯，原本的測試抓不到（R13）。
 
-因此 #29（PR #54）補上空單的 SL／TP 合法性檢查（`test_short_order_requires_tp_below_price_below_sl`），#30（PR #55）補上 `SignalStrategy` 與 `TrailingStrategy` 的空方路徑。空方的停損單與停損限價單原本就有測試（`test_stop_entry_and_tp_in_same_bar`、`test_stop_limit_order_price_is_stop_price`）。單純的限價進場單（不帶 stop）則是多空兩個方向都沒有專門的測試，目前只透過停損限價單間接執行到。
+因此 #29（PR #54）補上空單的 SL／TP 合法性檢查（`test_short_order_requires_tp_below_price_below_sl`），#30（PR #55）補上 `SignalStrategy` 與 `TrailingStrategy` 的空方路徑。空方的停損單與停損限價單原本就有測試（`test_stop_entry_and_tp_in_same_bar`、`test_stop_limit_order_price_is_stop_price`）。單純的限價進場單（不帶 stop）原本多空兩個方向都沒有專門的測試，只透過停損限價單間接執行到；#77 補上 `test_limit_entry_fills_at_limit_or_better_open`（多空，碰到 limit 與跳空兩種情況）。
 
 這個例子也說明，單看覆蓋率的總數（基準為 93%）不會發現這個缺口，要把未覆蓋的分支對應回等價類別才看得出來。
 
@@ -218,33 +218,35 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 
 | # | 邊界 | 邊界值 | Oracle 的行為 | 測試狀態 |
 |---|---|---|---|---|
-| B1 | Stop 觸發 | 多單 `high == stop`；空單 `low == stop` | 觸發 | 多單沒有測試（mutant 24 存活）。空單的 mutant 25 已殺死，但只靠 `test_assertions` 的交易總數間接抓到 |
-| B2 | Limit 觸發 | 多單 `low == limit`；空單 `high == limit` | 觸發 | 沒有測試（mutant 31、32 存活） |
-| B3 | 同一根的 stop 與 limit | `limit == stop`，且兩者都在當根碰到 | 視為 limit 先碰到，第一輪擱置：`stop` 清空，留在佇列當作一般限價單。同根若有其他訂單觸發重跑，會在同根以限價單成交；沒有重跑則下一根起才會再處理 | 多單沒有測試（mutant 37 存活）。空單的 mutant 40 已殺死，同樣只靠 `test_assertions` |
-| B4 | 同一根的 SL 與 TP | 兩者都在當根範圍內 | SL 先成交（悲觀假設） | 有測試（`test_sl_always_before_tp`），但它先設 SL 再設 TP。下單時直接帶 `sl=`、`tp=` 的情況靠 SL 插在佇列最前才成立，沒有測試（`new_order` 的 mutant 73、75 存活；75 還要佇列前端另有訂單時才分得出來） |
-| B5 | Stop 或 limit 進場單成交的那一根，它自己的 SL／TP | `tp == high`、`sl == low`，或 SL／TP 剛好在 `[low, high]` 的端點 | 決定當根重跑，或發出 warning 並在第一輪擱置。同根若有其他訂單觸發重跑，已發出 warning 的 SL／TP 仍會在同根成交 | 邊界沒有測試，21 個邊界 mutant 中有 17 個在這裡（228、230–238、242、244–249）。非邊界的情況有 `test_stop_entry_and_tp_in_same_bar` |
-| B6 | 下單時 SL／TP 的合法性 | `SL == 參考價` 或 `TP == 參考價` | `ValueError` | 空單由 PR #54 補上（`new_order` 的 mutant 39、42）；多單沒有測試（mutant 25、28 存活） |
+| B1 | Stop 觸發 | 多單 `high == stop`；空單 `low == stop` | 觸發 | `test_b1_stop_triggers_when_high_or_low_equals_stop`（多空），殺死 mutant 24 |
+| B2 | Limit 觸發 | 多單 `low == limit`；空單 `high == limit` | 觸發 | `test_b2_limit_triggers_when_low_or_high_equals_limit`（多空），殺死 mutant 31 |
+| B3 | 同一根的 stop 與 limit | `limit == stop`，且兩者都在當根碰到 | 視為 limit 先碰到，第一輪擱置：`stop` 清空，留在佇列當作一般限價單。同根若有其他訂單觸發重跑，會在同根以限價單成交；沒有重跑則下一根起才會再處理 | `test_b3_limit_equal_to_stop_waits_for_another_pass`：多單有、無重跑兩種情況，以及空單，殺死 mutant 37。有重跑時以 `min(open, limit)` 成交，價格可能低於當根的 low |
+| B4 | 同一根的 SL 與 TP | 兩者都在當根範圍內 | SL 先成交（悲觀假設） | 先設 SL 再設 TP：`test_sl_always_before_tp`。下單直接帶 `sl=`、`tp=`：`test_b4_bracket_order_exits_at_sl_when_sl_and_tp_are_in_range`（多空），殺死 `new_order` 73。佇列前端已有 `Trade.close()` 單時，SL 仍插在它前面：`test_sl_set_after_a_close_order_goes_in_front_of_it`，殺死 75 |
+| B5 | Stop 或 limit 進場單成交的那一根，它自己的 SL／TP | `tp == high`、`sl == low`，或 SL／TP 剛好在 `[low, high]` 的端點 | 決定當根重跑，或發出 warning 並在第一輪擱置。同根若有其他訂單觸發重跑，已發出 warning 的 SL／TP 仍會在同根成交 | `test_b5_stop_entry_rerun_when_tp_equals_high`、`test_b5_stop_entry_with_sl_at_the_bar_edge_warns_and_waits`、`test_b5_limit_entry_warns_when_sl_or_tp_is_at_the_bar_edge`（多空），殺死 228、230–238、242、245–247、249。仍存活的 244、248 把 `or -np.inf` 改成 `or +np.inf`，和原本一樣永遠不在 `[low, high]` 內，是等價 mutant |
+| B6 | 下單時 SL／TP 的合法性 | `SL == 參考價` 或 `TP == 參考價` | `ValueError` | 空單由 PR #54 補上（`new_order` 的 mutant 39、42）；多單由 `test_long_sl_tp_equal_to_reference_price_raises` 補上，殺死 25、28 |
 | B7 | 比例與單位的分界 | `size == 1` 為 1 單位；`buy()` 的預設值是略小於 1 的比例 | 資金 1000、價格 100 時，預設的 `buy()` 買到 9 單位而不是 10；資金 100 時訂單被取消 | 分界的 mutant 143–146 已殺死；沒有專門的測試 |
-| B8 | 比例下單的取整 | 換算結果剛好落在整數附近 | 向下取整；結果為 0 時取消訂單 | 結果為 0 的情況由 PR #54 補上；整數附近的情況沒有測試（mutant 153 存活） |
+| B8 | 比例下單的取整 | 換算結果剛好落在整數附近 | 向下取整；結果為 0 時取消訂單 | 結果為 0 的情況由 PR #54 補上；整數附近由 `test_b8_relative_size_uses_floor_division` 補上（`1.0 // .1 == 9`），殺死 mutant 153 |
 | B9 | 保證金檢查 | 所需金額剛好等於可用保證金 | 成交（嚴格大於才取消） | 已有測試（`test_gh_521`，資金剛好等於一單位的價格），mutant 200 已殺死 |
-| B10 | 破產 | `equity == 0` | 視為破產 | 沒有測試（`_Broker.next` 的 mutant 9、10 存活） |
-| B11 | 部分平倉的最少數量 | `portion` 換算後不足 1 單位 | 至少平 1 單位 | PR #56 補上 10 單位每次平一半的測試（5、2、2、1）。`Trade.close` 的 mutant 17（最少 1 單位改成 2）仍存活，要有「剩餘 2 單位」的案例才分得出來 |
-| B12 | `portion` 的範圍 | `0`、`1`、大於 1 | `0 < portion <= 1`，否則 `AssertionError` | `portion == 1` 已涵蓋；`0` 與大於 1 沒有測試（`Trade.close` 的 mutant 3、5 存活） |
-| B13 | 初始資金與保證金 | `cash == 0`；`margin == 0`、`margin == 1`、`margin > 1` | `cash > 0`；`0 < margin <= 1` | `margin == 1` 是預設值，已涵蓋；其餘沒有測試（`_Broker.__init__` 的 mutant 1、2、4、6 存活） |
-| B14 | 第一根可交易的 K 棒 | `1 + 指標 warmup` | 從這一根開始呼叫 `next()` | 間接涵蓋：起點偏移 1 根，或 warmup 多算 1 根，都有既有測試失敗；完全忽略 warmup 只有 `test_assertions` 抓得到；warmup 少算 1 根沒有測試抓得到 |
-| B15 | 最後一根 K 棒 | 在最後一根下單 | `finalize_trades=True` 時以最後一根開盤成交，但不進 `_trades` | PR #64 已有固定對照案例，待合併；正式的差分驗收在 #47 |
-| B16 | `trade_on_close` 下的 stop-market | 前一根收盤已經越過 stop；或前一根收盤還沒越過、當根開盤跳空越過 stop | 以 `max(前一根收盤, stop)` 成交（空單為 `min`），不是開盤價；成交價可能在當根範圍之外，成交 bar 仍是當根。例：前收 100、`stop=105`、當根開盤 110，成交價是 105 | 待補；差分測試（#46）要涵蓋 |
-| B17 | 跳空時的 stop-limit | 開盤已經越過 stop | 當根也碰到 limit 時，還要通過悲觀判定（多單 `limit > stop`，空單 `limit < stop`）才以 `min(stop, limit)` 成交（空單為 `max`），成交價可能在當根範圍之外。沒通過時第一輪擱置：多單 `stop=105, limit=104`，當根 `Open=110, High=112, Low=103`，兩個價位都觸發，但留下 `stop=None, limit=104` 的待處理單（同根有重跑時的行為見 B3）。沒碰到 limit 也留在佇列 | 成交價在當根範圍內的情況有測試（`test_stop_limit_order_price_is_stop_price`）；跳空、成交價落在範圍外，以及沒通過悲觀判定的情況沒有測試 |
-| B18 | `commission` 的範圍 | 比例 `-0.1`、`0.1`；固定金額 `0` | `-0.1` 與固定金額 `0` 可接受；`0.1` 為 `AssertionError` | 比例的 `-0.1`、`0.1` 沒有測試（`_Broker.__init__` 的 mutant 20–23 存活）；固定金額 `0` 是預設值，已涵蓋 |
-| B19 | 指派 `trade.sl`、`trade.tp` 的價格 | `0`、無限大 | `0 < 價格 < ∞`，否則 `AssertionError` | 沒有測試（`Trade.__set_contingent` 的 mutant 9、10 存活） |
+| B10 | 破產 | `equity == 0` | 視為破產 | `test_b10_equity_exactly_zero_is_bankruptcy`（equity 剛好為 0，以及 0.5），殺死 `_Broker.next` 的 mutant 9、10 |
+| B11 | 部分平倉的最少數量 | `portion` 換算後不足 1 單位 | 至少平 1 單位 | PR #56 補上 10 單位每次平一半的測試（5、2、2、1）；`test_b11_closing_half_of_two_units_closes_one` 補上剩餘 2 單位的案例，殺死 `Trade.close` 的 mutant 17 |
+| B12 | `portion` 的範圍 | `0`、`1`、大於 1 | `0 < portion <= 1`，否則 `AssertionError` | `test_b12_portion_outside_zero_to_one_raises`（`Trade.close` 與 `Position.close`），殺死 `Trade.close` 的 mutant 3、5 |
+| B13 | 初始資金與保證金 | `cash == 0`；`margin == 0`、`margin == 1`、`margin > 1` | `cash > 0`；`0 < margin <= 1` | `test_b13_cash_and_margin_bounds`（`cash` 為 0、負數、0.5；`margin` 為 0、1、1.01、1e-6），殺死 `_Broker.__init__` 的 mutant 1、2、4、6 |
+| B14 | 第一根可交易的 K 棒 | `1 + 指標 warmup` | 從這一根開始呼叫 `next()` | `test_b14_first_next_call_follows_indicator_warmup`：SMA(5) 的第一次 `next()` 在 bar 5，且前一根已有值，warmup 少算 1 根會失敗。`_indicator_warmup_nbars` 在 `_util.py`，不在 mutation testing 的範圍 |
+| B15 | 最後一根 K 棒 | 在最後一根下單 | `finalize_trades=True` 時以最後一根開盤成交，但不進 `_trades` | Python 引擎：`test_b15_order_on_last_bar_fills_at_its_open_outside_trades`。Rust 的固定對照案例在 PR #64，正式的差分驗收在 #47 |
+| B16 | `trade_on_close` 下的 stop-market | 前一根收盤已經越過 stop；或前一根收盤還沒越過、當根開盤跳空越過 stop | 以 `max(前一根收盤, stop)` 成交（空單為 `min`），不是開盤價；成交價可能在當根範圍之外，成交 bar 仍是當根。例：前收 100、`stop=105`、當根開盤 110，成交價是 105 | `test_b16_trade_on_close_stop_market_fills_from_previous_close`（前一根收盤低於、高於 stop，以及空單）。Rust 引擎在 #46 支援 `trade_on_close` 後，差分測試要涵蓋 |
+| B17 | 跳空時的 stop-limit | 開盤已經越過 stop | 當根也碰到 limit 時，還要通過悲觀判定（多單 `limit > stop`，空單 `limit < stop`）才以 `min(stop, limit)` 成交（空單為 `max`），成交價可能在當根範圍之外。沒通過時第一輪擱置：多單 `stop=105, limit=104`，當根 `Open=110, High=112, Low=103`，兩個價位都觸發，但留下 `stop=None, limit=104` 的待處理單（同根有重跑時的行為見 B3）。沒碰到 limit 也留在佇列 | 成交價在當根範圍內：`test_stop_limit_order_price_is_stop_price`。跳空：`test_b17_stop_limit_after_a_gap`（通過悲觀判定、成交價在範圍外，多空；沒通過；limit 沒碰到） |
+| B18 | `commission` 的範圍 | 比例 `-0.1`、`0.1`；固定金額 `0` | `-0.1` 與固定金額 `0` 可接受；`0.1` 為 `AssertionError` | `test_b18_relative_commission_bounds`，殺死 `_commission_rates` 的 mutant 10–13。PR #64 把這個檢查從 `_Broker.__init__` 抽成 `_commission_rates()`（原本的 mutant 20–23）；固定金額 `0` 是預設值，已涵蓋 |
+| B19 | 指派 `trade.sl`、`trade.tp` 的價格 | `0`、無限大 | `0 < 價格 < ∞`，否則 `AssertionError` | `test_invalid_trade_sl_tp_raises`（`0`、負數、無限大），殺死 `Trade.__set_contingent` 的 mutant 9、10 |
 
-「沒有測試」的項目是下一步補測試的優先對象。差分測試的 Hypothesis 輸入也要刻意產生這些邊界值，隨機抽樣很難剛好抽到價格相等的情況。
+上表的 Python 引擎測試由 #77 補齊，都在 `backtesting/test/_test.py` 的 `TestPartitionsAndBoundaries`。差分測試的 Hypothesis 輸入也要刻意產生這些邊界值，隨機抽樣很難剛好抽到價格相等的情況。
 
 ### 本專題的例子
 
 **B6 是覆蓋率與 mutation testing 一起找到的邊界。** 覆蓋率分析先發現，空單的 SL／TP 不合法時丟 `ValueError` 的分支沒有執行到。PR #54 補測試時，除了一般的不合法情況，還加上 `sl` 與 `tp` 剛好等於參考價的案例。補測試前，把空單檢查的 `<` 改成 `<=` 的兩個 mutant（`new_order` 39、42）存活；補測試後都被殺死。
 
-同一個檢查在多單這一側早就有測試，覆蓋率是滿的，但對應的 mutant 25、28 到現在仍然存活，因為既有的測試只用了明顯不合法的值，沒有測相等的情況。這說明邊界值要逐一明確地測，「這一行有執行到」並不夠。
+同一個檢查在多單這一側早就有測試，覆蓋率是滿的，但對應的 mutant 25、28 到現在仍然存活，因為既有的測試只用了明顯不合法的值，沒有測相等的情況。這說明邊界值要逐一明確地測，「這一行有執行到」並不夠。#77 補上多單的相等案例後，25、28 都被殺死。
+
+**B8 是原生引擎容易移植錯的邊界。** 比例下單換算單位時，Python 用的是浮點數的 `//`。資金 10,000、`size=.0001`、價格 0.1 時，可用金額是 1.0，`1.0 / .1` 等於 10.0，但 `1.0 // .1` 是 9.0：`//` 對兩個 double 的精確商（略小於 10）取 floor，而 `/` 先四捨五入到 10.0。`test_b8_relative_size_uses_floor_division` 記錄 oracle 買到 9 單位。Rust 若寫成 `(a / b).floor()` 會得到 10 單位，差分測試要涵蓋這類輸入（#46、#47）。
 
 ## 5. Test case design
 
@@ -330,8 +332,7 @@ R33、R34 是量測工具的限制，以流程處理（CI 的門檻、獨立的 
 | 2.2、2.4 | R17、R18、R20 的誤差容忍、衍生欄位與 warning 的比對方式；R31 的逐根觀察欄位 | #24 |
 | 2.4 | R30 產生器的覆蓋檢查（跳空以外的情境）；R31 的逐根擷取與比對 | #40 |
 | 2.2 | R21 把 `TestIssue23Oracle` 的例外相容性案例納入差分測試 | #47 |
-| 3 | 還沒有測試的等價類別：部分平倉帶 SL／TP 的交易（R12）、價格參數為 `0`（R14）、`tag` 的傳遞（R15）、同一根有多筆訂單且其中一筆被取消、無效的 `size`、無效的 `trade.sl`／`trade.tp`（`master` 的測試沒有任何一個檢查 `AssertionError`）、單純的限價進場單（多空都沒有）、不合法的行情資料 | #77；差分測試部分為 #44–#47 |
-| 4 | 還沒有測試的邊界：B1 與 B3 的多單、B2、B4 的下單帶 SL／TP、B5、B6 的多單、B8 的整數附近、B10、B11 的剩餘 2 單位、B12、B13、B14 的 warmup 少算 1 根、B15、B16、B17 的跳空、B18 的比例邊界、B19 | #77；差分測試部分為 #44–#47 |
+| 3、4 | 第 3 節的等價類別與第 4 節的邊界值在 Rust 引擎上的差分測試（Python 引擎的測試已由 #77 補齊） | #44–#47 |
 | 5.1 | 第 4 週 bug 的 `expectedFailure` 重現測試（第 3 週的 #14、#17、#18、#19、#35 已由 PR #69 合併） | #16、#20、#36、#37、#38 |
 | 2.2、4 | R2、R3、B3、B5 的成對固定案例：同根有、無其他訂單觸發重跑 | #45、#47 |
 | 2.2 | R14 的待處理訂單屬性比對；R15 的 SL／TP 單 `tag` 案例 | #45、#47 |
