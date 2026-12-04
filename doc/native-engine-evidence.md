@@ -1,6 +1,6 @@
 # 原生引擎：報告與簡報材料
 
-整理日期：2026-12-03（Asia/Taipei）。供 [#43](https://github.com/ryanovovo/ST-final-project/issues/43) 與 [#51](https://github.com/ryanovovo/ST-final-project/issues/51) 彙整使用；只涵蓋 @fakraze 負責的架構、profiling、原生引擎與 fuzz 證據。正式差分驗收、最終效能評估與全組 review 仍分別由 #47、#50、#43/#51 追蹤。
+整理日期：2026-12-04（Asia/Taipei）。供 [#43](https://github.com/ryanovovo/ST-final-project/issues/43) 與 [#51](https://github.com/ryanovovo/ST-final-project/issues/51) 彙整使用；只涵蓋 @fakraze 負責的架構、profiling、原生引擎與 fuzz 證據。正式差分驗收、最終效能評估與全組 review 仍分別由 #47、#50、#43/#51 追蹤。
 
 ## 1. 實作範圍與 oracle
 
@@ -8,14 +8,14 @@
 
 Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產平倉、FIFO 後 funding 檢查等地方的特殊行為，不能在 Rust 端自行改成直覺上較合理的結果。已知差異及明確不支援的功能必須另外記錄。
 
-| 批次 | 範圍 | 2026-12-03 的交付狀態 |
+| 批次 | 範圍 | 2026-12-04 的交付狀態 |
 |---|---|---|
 | #41、#53 | 原生建置、引擎切換與 noop equity | 已合併（#61、#63） |
 | #44 | 整數市價單、FIFO 整筆沖銷、現金、spread、commission、代理物件 | 已合併（#64） |
 | #42 | 共用純 Rust broker 與 cargo-fuzz | 已合併（#73） |
 | #45 | limit、stop、stop-limit、SL/TP、取消與替換、同根重跑 | #74 已合併至 `3748cf9`；#47 正式驗收尚未完成 |
 | #89 | 純 Rust 單元測試、固定 fuzz 輸入重放、order ID 比對 | #90 已有實作與本機證據，整合及 teammate review 待完成 |
-| #46 | 比例下單、部分平倉、margin、hedging、exclusive orders、trade-on-close、破產 | #91 已有實作與本機證據，整合、CI、teammate review 與 #47/#48 驗收待完成 |
+| #46 | 比例下單、部分平倉、margin、hedging、exclusive orders、trade-on-close、破產 | #91 已有實作與本機證據，整合、CI、teammate review 與 #47 正式驗收待完成；#48 的差分 CI job 已合併 |
 
 ## 2. 為什麼先移植 broker
 
@@ -33,7 +33,7 @@ Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產�
 | 手段 | 本專題的具體證據 | 能支持的結論與限制 |
 |---|---|---|
 | 固定 Python/Rust 對照 | #74 的 26 項 native tests；stop-limit 悲觀判定、有／無同根重跑、SL/TP 排隊、warning callback 取消訂單 | 已測情境一致；不取代 #47 的完整驗收 |
-| 等價類別與邊界 | 多／空、各訂單種類、比例／整數大小；觸發價剛好等於 high/low、margin 剛好不足、equity 歸零 | 類別與邊界詳列於 [TSD](test-strategy.md)；正式差分範圍仍須由 #47 對照 |
+| 等價類別與邊界 | 多／空、各訂單種類、比例／整數大小；觸發價剛好等於 high/low、margin 剛好不足、equity 歸零 | 類別與邊界詳列於 [TSD](test-strategy.md)；比例大小、保證金不足與破產屬 #46／#91，待整合，master 上仍以 `UnsupportedEngineFeatureError` 拒絕；正式差分範圍仍須由 #47 對照 |
 | Callback 與例外 | #74 的 warning handler 讀取 queue 並取消訂單；#91 的 funding warning 於訂單移除前回呼 Python | 需要驗證中途狀態與重入，不能只看最終 stats；一般 warning 與 warning-as-error 都需涵蓋 |
 | 純 Rust 單元測試與固定重放 | #90 的 6 項 Rust tests、4 個提交的固定 fuzz 輸入，與 fuzz target 共用模型 | FIFO、close priority、opening order ID 的刻意修改能被偵測；本機結果不等於 master CI 已完成 |
 | Fuzzing | #42 首次 ASan campaign：124,262 inputs／61 秒；#90 stable campaign：168,038 inputs／31 秒 | 未發現該次 campaign 的 sanitizer／assertion failure；stable `-s none` 沒有 sanitizer，兩者不可混稱 |
@@ -62,8 +62,8 @@ Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產�
 - #74 review 記錄無效 contingent 價格的訊息格式差異，例如 Rust `price: -5`、Python `price: -5.0`；例外類別相同。若 #47 擴大比對訊息，必須明確處理，不能靜默列為一致。
 - Callable commission、把 Python bar loop 移入 Rust、zero-copy、結果 pickle 仍延後。支援 dtype 與數值限制以對應版本的 [rust/README.md](../rust/README.md) 為準。
 - Fuzz 模型生成市價單與平倉動作，沒有生成 limit／stop／SL/TP；不能把 fuzz inputs 數當作條件單覆蓋率。條件單靠固定對照與 #47 的差分輸入驗證。
-- `pending.contains` 與線性 remove 仍可能造成掛單多時 O(n²)；#50 需記錄 queue 規模再解讀效能，不在本次證據整理中宣稱已最佳化。
-- #47 還需在整合後的 master 驗收 #44/#45（12/6 前）、#46/#23（12/13 前）；#48 提供 CI job，required check 由 #47 通知 repository owner 設定。#49 mutation score、#50 最終效能與全組 review 尚待完成。
+- `pending.contains` 與線性 remove 仍可能造成掛單多時 O(n²)。Python oracle 的 `_process_orders` 也逐單以 `order not in self.orders` 查找並以 `self.orders.remove(order)` 移除，具有相同的線性查找／移除複雜度；#50 需記錄 queue 規模再解讀效能，不在本次證據整理中宣稱已最佳化。
+- #47 還需在整合後的 master 驗收 #44/#45（12/6 前）、#46/#23（12/13 前）；#48 已完成，差分 CI job 隨 #80（`0a26035`）合併，required check 仍由 #47 通知 repository owner 設定。#49 mutation score、#50 最終效能與全組 review 尚待完成。
 
 ## 6. 簡報建議順序
 
