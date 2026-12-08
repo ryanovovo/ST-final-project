@@ -1,6 +1,6 @@
 # 原生引擎：報告與簡報材料
 
-整理日期：2026-12-04（Asia/Taipei）。供 [#43](https://github.com/ryanovovo/ST-final-project/issues/43) 與 [#51](https://github.com/ryanovovo/ST-final-project/issues/51) 彙整使用；只涵蓋 @fakraze 負責的架構、profiling、原生引擎與 fuzz 證據。正式差分驗收、最終效能評估與全組 review 仍分別由 #47、#50、#43/#51 追蹤。
+整理日期：2026-12-08（Asia/Taipei）。供 [#43](https://github.com/ryanovovo/ST-final-project/issues/43) 與 [#51](https://github.com/ryanovovo/ST-final-project/issues/51) 彙整使用；只涵蓋 @fakraze 負責的架構、profiling、原生引擎與 fuzz 證據。正式差分驗收、最終效能評估與全組 review 仍分別由 #47、#50、#43/#51 追蹤。
 
 ## 1. 實作範圍與 oracle
 
@@ -8,14 +8,14 @@
 
 Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產平倉、FIFO 後 funding 檢查等地方的特殊行為，不能在 Rust 端自行改成直覺上較合理的結果。已知差異及明確不支援的功能必須另外記錄。
 
-| 批次 | 範圍 | 2026-12-04 的交付狀態 |
+| 批次 | 範圍 | 2026-12-08 的交付狀態 |
 |---|---|---|
 | #41、#53 | 原生建置、引擎切換與 noop equity | 已合併（#61、#63） |
 | #44 | 整數市價單、FIFO 整筆沖銷、現金、spread、commission、代理物件 | 已合併（#64） |
 | #42 | 共用純 Rust broker 與 cargo-fuzz | 已合併（#73） |
 | #45 | limit、stop、stop-limit、SL/TP、取消與替換、同根重跑 | #74 已合併至 `3748cf9`；#47 正式驗收尚未完成 |
-| #89 | 純 Rust 單元測試、固定 fuzz 輸入重放、order ID 比對 | #90 已有實作與本機證據，整合及 teammate review 待完成 |
-| #46 | 比例下單、部分平倉、margin、hedging、exclusive orders、trade-on-close、破產 | #91 已有實作與本機證據，整合、CI、teammate review 與 #47 正式驗收待完成；#48 的差分 CI job 已合併 |
+| #89 | 純 Rust 單元測試、固定 fuzz 輸入重放、order ID 比對 | #90 `d7c77b6` 的 CI 通過，12/8 隊友核准同一 head 後已 squash 合併至 `1470bd5` |
+| #46 | 比例下單、部分平倉、margin、hedging、exclusive orders、trade-on-close、破產 | #91 `06e77af` 已有本機及隊友獨立驗證；待整合 master、GitHub CI、正式核准與 #47 驗收；#48 的差分 CI job 已合併 |
 
 ## 2. 為什麼先移植 broker
 
@@ -53,7 +53,14 @@ Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產�
 | #46 原始提交 | [#91](https://github.com/ryanovovo/ST-final-project/pull/91)，`86a8c13` | 6 Rust、38 native tests；128 組 upstream v0.6.6 action streams；stable fuzz 131,398 inputs／16 秒 |
 | #46 三個 workload smoke | #91 上述來源提交，各 10,000 bars | noop／SMA／bracket 交易數為 0／551／2606，兩引擎各組最終 equity 相同；並行 smoke 只驗功能，不用作效能結論 |
 
-上述 #90/#91 數字是原始提交的歷史證據，不代表重放後版本已通過。新 head、CI 與完整重跑結果應以各 PR 更新為準。#74/#90/#91 的完整 Python regression 曾遇 forkserver socket 沙箱限制，個別執行另有 timing 門檻失敗；PR 已記錄允許 socket、停止平行編譯後的成功重跑。不能將它們寫成首次完整執行零失敗。
+上述原始提交的數字保留歷史口徑；重放後版本的證據另列如下，不將不同 head 的測試數混為同一次執行。
+
+| 重放後版本 | 已驗證證據 | 尚不能支持的結論 |
+|---|---|---|
+| #90 `d7c77b6`（12/4） | 27 native、6 Rust、既有差分 `ci` profile 12 passed／0 skipped、5 個 #45 固定 oracle 案例；[CI 47291007738](https://github.com/ryanovovo/ST-final-project/actions/runs/47291007738) 成功；[12/8 同 head 隊友核准](https://github.com/ryanovovo/ST-final-project/pull/90#pullrequestreview-6234503811) 後合併至 `1470bd5` | 不代表 #47 完整範圍已驗收，也不代表 #95 的 Rust fmt／clippy／cargo-test CI 已合併 |
+| #91 `06e77af`（12/4、12/8） | 38 native、6 Rust、既有差分 12 passed／0 skipped、2 個 #46 固定 oracle；[隊友獨立 review](https://github.com/ryanovovo/ST-final-project/pull/91#pullrequestreview-6234503994) 另記錄 3,000 組隨機 Python/Rust 對照零不一致（544 組破產、2,232 組有部分平倉），以及反轉 trade-on-close 的 sanity check 20 組抓到 19 組 | 3,000 組為隊友記錄的獨立實驗，未提交的腳本不能當作可重現的 repo 測試；review 狀態仍為 COMMENTED，非正式 approval，亦非 #47 分批驗收 |
+
+#74/#90/#91 的完整 Python regression 曾遇 forkserver socket 沙箱限制，個別執行另有 timing 門檻失敗；PR 已記錄允許 socket、停止平行編譯後的成功重跑。不能將它們寫成首次完整執行零失敗。
 
 ## 5. 已知差異、限制與待交付
 
@@ -63,7 +70,7 @@ Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產�
 - Callable commission、把 Python bar loop 移入 Rust、zero-copy、結果 pickle 仍延後。支援 dtype 與數值限制以對應版本的 [rust/README.md](../rust/README.md) 為準。
 - Fuzz 模型生成市價單與平倉動作，沒有生成 limit／stop／SL/TP；不能把 fuzz inputs 數當作條件單覆蓋率。條件單靠固定對照與 #47 的差分輸入驗證。
 - `pending.contains` 與線性 remove 仍可能造成掛單多時 O(n²)。Python oracle 的 `_process_orders` 也逐單以 `order not in self.orders` 查找並以 `self.orders.remove(order)` 移除，具有相同的線性查找／移除複雜度；#50 需記錄 queue 規模再解讀效能，不在本次證據整理中宣稱已最佳化。
-- #47 還需在整合後的 master 驗收 #44/#45（12/6 前）、#46/#23（12/13 前）；#48 已完成，差分 CI job 隨 #80（`0a26035`）合併，required check 仍由 #47 通知 repository owner 設定。#49 mutation score、#50 最終效能與全組 review 尚待完成。
+- #47 還需在整合後的 master 驗收 #44/#45（12/6 前）、#46/#23（12/13 前）；#48 已完成，差分 CI job 隨 #80（`0a26035`）合併，required check 仍由 #47 通知 repository owner 設定。#49 的量測已提交 [PR #98](https://github.com/ryanovovo/ST-final-project/pull/98)，尚待 review／整合；其指出的 B5 同根 SL/TP 端點與保證金上限測試缺口，需由 #46/#47 對照補齊。#50 最終效能與全組 review 尚待完成。
 
 ## 6. 簡報建議順序
 
