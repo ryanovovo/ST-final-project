@@ -585,6 +585,51 @@ class TestNativeOrderMatching(unittest.TestCase):
                     Backtest(data, StaleTP, engine=engine).run(observations=observations)
                 self.assertEqual(observations, [(2, (110,)), (3, (110,))])
 
+    def test_conditional_entry_bracket_boundary_reprocessing_and_warning(self):
+        class Entry(ObserveOrders):
+            side = 'buy'
+            entry_kind = 'stop'
+            entry_price = 103.
+            bracket = {}
+
+            def next(self):
+                if len(self.data) == 3:
+                    submit = self.buy if self.side == 'buy' else self.sell
+                    submit(size=1, **{self.entry_kind: self.entry_price}, **self.bracket)
+                self.snapshot_orders()
+
+        for side, mode, touch in product(
+                ('buy', 'sell'), ('stop_tp', 'stop_sl', 'limit_tp', 'limit_sl'), (True, False)):
+            long = side == 'buy'
+            sl_edge, tp_edge = (95., 105.) if long else (105., 95.)
+            sl_outside = np.nextafter(sl_edge, -np.inf if long else np.inf)
+            tp_outside = np.nextafter(tp_edge, np.inf if long else -np.inf)
+            kind = mode.split('_')[0]
+            if mode == 'stop_tp':
+                bracket = dict(sl=sl_outside, tp=tp_edge if touch else tp_outside)
+            elif mode == 'stop_sl':
+                bracket = dict(sl=sl_edge if touch else sl_outside, tp=tp_edge)
+            elif mode == 'limit_tp':
+                bracket = dict(tp=tp_edge if touch else tp_outside)
+            else:
+                bracket = dict(sl=sl_edge if touch else sl_outside)
+            entry_price = (103. if long else 97.) if kind == 'stop' else (99. if long else 101.)
+            reprocess = (mode == 'stop_tp' and touch) or (mode == 'stop_sl' and not touch)
+            warned = touch and mode != 'stop_tp'
+            with self.subTest(side=side, mode=mode, touch=touch):
+                stats, notices = self.run_case(
+                    order_feed((100, 105, 95, 100), FLAT_BAR, FLAT_BAR), Entry,
+                    side=side, entry_kind=kind, entry_price=entry_price, bracket=bracket)
+                trade = stats['_trades'].iloc[0]
+                self.assertEqual((trade.EntryBar, trade.ExitBar), (3, 3 if reprocess else 5))
+                self.assertEqual((trade.EntryPrice, trade.ExitPrice),
+                                 (entry_price, tp_edge if reprocess else 100.))
+                self.assertEqual(len(notices), int(warned))
+                if warned:
+                    self.assertIn('A contingent SL/TP order would execute', str(notices[0].message))
+                self.assertEqual(len(stats['_strategy'].order_snapshots[3]),
+                                 0 if reprocess else len(bracket))
+
     def test_stop_market_reruns_for_unambiguous_take_profit(self):
         class Entry(ObserveOrders):
             long = True
