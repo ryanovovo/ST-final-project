@@ -202,10 +202,18 @@ def assert_equivalent(expected, actual, *, data=None, scenario="unknown",
                     sha256(test_id.encode("utf-8")).hexdigest()[:16]
                     if test_id else uuid4().hex
                 )
-                csv_name = f"failing_ohlc-{identifier}.csv"
+                # Use a fresh CSV for each attempt. The stable JSON file
+                # is the commit point for the new artifact pair.
+                csv_name = f"failing_ohlc-{identifier}-{uuid4().hex}.csv"
                 json_name = f"failure-{identifier}.json"
+                csv_path = folder / csv_name
+                json_path = folder / json_name
+                json_tmp = folder / f".{json_name}-{uuid4().hex}.tmp"
 
-                data.to_csv(folder / csv_name, index_label="Date")
+                previous_csv = None
+                if json_path.exists():
+                    previous = json.loads(json_path.read_text(encoding="utf-8"))
+                    previous_csv = previous.get("input_csv")
 
                 metadata = {
                     "scenario": scenario,
@@ -220,13 +228,34 @@ def assert_equivalent(expected, actual, *, data=None, scenario="unknown",
                     "error": str(exc),
                 }
 
-                (folder / json_name).write_text(
-                    json.dumps(
-                        metadata, ensure_ascii=False, indent=2,
-                        default=repr,
-                    ) + "\n",
-                    encoding="utf-8",
-                )
+                try:
+                    data.to_csv(csv_path, index_label="Date")
+                    json_tmp.write_text(
+                        json.dumps(
+                            metadata, ensure_ascii=False, indent=2,
+                            default=repr,
+                        ) + "\n",
+                        encoding="utf-8",
+                    )
+                    os.replace(json_tmp, json_path)
+                except Exception:
+                    csv_path.unlink(missing_ok=True)
+                    json_tmp.unlink(missing_ok=True)
+                    raise
+
+                # Remove the previous CSV only after the new JSON points
+                # to the newly completed CSV.
+                if (
+                    isinstance(previous_csv, str)
+                    and previous_csv.startswith(f"failing_ohlc-{identifier}")
+                    and previous_csv.endswith(".csv")
+                    and Path(previous_csv).name == previous_csv
+                    and previous_csv != csv_name
+                ):
+                    try:
+                        (folder / previous_csv).unlink(missing_ok=True)
+                    except OSError:
+                        pass
             except Exception as artifact_error:
                 # Keep the original mismatch and report the artifact problem.
                 exc.add_note(f"Failure artifact could not be saved: {artifact_error}")
@@ -718,6 +747,53 @@ def test_failure_artifacts_are_unique_and_reproducible(tmp_path, monkeypatch):
             assert metadata["reproduce_failure"] == "example-blob"
             assert "commission" in metadata["options"]
         assert Path(tmp_path / metadata["input_csv"]).exists()
+
+
+def test_json_write_failure_preserves_previous_artifact(tmp_path, monkeypatch):
+    test_id = "test_differential.py::artifact_pair (call)"
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", test_id)
+
+    first = pd.DataFrame({"Close": range(17)})
+    second = pd.DataFrame({"Close": range(12)})
+
+    with pytest.raises(AssertionError, match="result"):
+        assert_equivalent(
+            Outcome(result=1.0), Outcome(result=2.0),
+            data=first, scenario="First",
+            artifact_dir=tmp_path,
+        )
+
+    json_path, = tmp_path.glob("failure-*.json")
+    old_json = json_path.read_text()
+    old_csv = tmp_path / json.loads(old_json)["input_csv"]
+    old_csv_content = old_csv.read_text()
+
+    original_write_text = Path.write_text
+
+    def fail_json_write(path, *args, **kwargs):
+        if path.name.endswith(".json-" + suffix):
+            raise AssertionError("unreachable")
+        if path.name.startswith(".failure-") and path.name.endswith(".tmp"):
+            raise OSError("disk full")
+        return original_write_text(path, *args, **kwargs)
+
+    suffix = "unused"
+    monkeypatch.setattr(Path, "write_text", fail_json_write)
+
+    with pytest.raises(AssertionError, match="result") as info:
+        assert_equivalent(
+            Outcome(result=1.0), Outcome(result=2.0),
+            data=second, scenario="Second",
+            artifact_dir=tmp_path,
+        )
+
+    assert any("could not be saved" in note.lower()
+               for note in info.value.__notes__)
+    assert json_path.read_text() == old_json
+    assert old_csv.read_text() == old_csv_content
+    assert len(list(tmp_path.glob("failure-*.json"))) == 1
+    assert len(list(tmp_path.glob("failing_ohlc-*.csv"))) == 1
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_artifact_write_failure_preserves_assertion(tmp_path, monkeypatch):
