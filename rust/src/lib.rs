@@ -130,6 +130,10 @@ mod python {
             self.broker.order(id).map_err(python_error)
         }
 
+        fn order_size_is_float(&self, id: OrderId) -> PyResult<bool> {
+            self.broker.order_size_is_float(id).map_err(python_error)
+        }
+
         fn order_prices(
             &self,
             id: OrderId,
