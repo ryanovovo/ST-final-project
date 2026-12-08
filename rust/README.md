@@ -16,7 +16,7 @@ extension into the same `.venv` created by `uv sync`; `--no-sync` keeps it
 installed for the following commands. A later `uv sync` may remove the native
 extension, in which case run `maturin develop` again.
 
-## Integer market and conditional orders (#44, #45)
+## Market and conditional orders (#44, #45, #46)
 
 `Backtest(..., engine='python')` remains the default. With `engine='rust'`,
 Python runs the strategy and advances the bars. The native broker fills integer
@@ -25,10 +25,10 @@ cash, spread, and entry/exit commissions. A scalar commission is relative. A
 `(fixed, relative)` tuple combines the two fees. Relative rebates follow the
 Python engine's limits.
 
-Same-direction orders open separate trades. Opposite orders offset whole trades
-in FIFO order and can open a new trade with any remaining units. `Trade.close()`
-and `Position.close()` submit whole-trade market closes ahead of ordinary
-orders. Both values of `finalize_trades` are supported. With
+Same-direction orders open separate trades. With hedging disabled, opposite orders offset trades in FIFO order, including
+partial offsets, and can open a new trade with remaining units. With
+`hedging=True`, opposite positions coexist. `Trade.close(portion)` and
+`Position.close(portion)` queue full or partial closes ahead of ordinary orders. Both values of `finalize_trades` are supported. With
 `finalize_trades=True`, the final broker step reuses the last bar's open and can
 also process orders submitted in the last strategy callback, as in Python.
 
@@ -69,14 +69,12 @@ TP raises `ValueError` when its removal is attempted. A new TP on a closed trade
 with no prior TP still queues and raises `AssertionError` on a matching bar,
 following the Python v0.6.6 behavior.
 
-Unsupported settings such as callable commission, nondefault margin,
-`trade_on_close=True`, `hedging=True`, and `exclusive_orders=True` raise
+Unsupported settings such as callable commission raise
 `backtesting.UnsupportedEngineFeatureError` before strategy initialization.
 Initial cash must be positive and finite, and spread must be between -1 and 1
 (exclusive). Unsupported actions raise the same exception when submitted or
 when first encountered during a broker step. These include
-proportional orders, sizes above
-2^53 units, partial closes, insufficient margin, bankruptcy, and market
+sizes above 2^53 units and market
 trading on bars with nonpositive open or close prices. Canceling a filled
 order raises `ValueError` at the call, as in the Python engine. The
 unsupported-feature exception is a subclass of `NotImplementedError`. An
@@ -97,7 +95,48 @@ uv run --no-sync python -m benchmarks.run_baseline --engine rust --workloads noo
 uv run --no-sync python -m unittest backtesting.test.test_native
 ```
 
+## Position accounting (#46)
+
+Relative orders (`0 < abs(size) < 1`) size at fill time using the available
+margin and the cost of the submitted size, including fixed fees. FIFO netting
+can partially close a trade. `Trade.close(portion)` queues a partial close
+using Python's ties-to-even rounding and a minimum of one unit. A partial close
+resizes attached SL/TP orders and keeps the remaining trade's identity.
+
+Orders that cannot fund a single unit or their residual position emit the
+corresponding Python `UserWarning`. A warning handler sees the queued order
+before removal and sees any FIFO closes that already occurred. The warning
+callback runs without a live mutable Rust borrow, so inspecting the broker or
+changing its queue can reenter the native interface.
+
+`margin` controls leverage (`1 / margin`); both sizing and funding checks use
+available margin times leverage. `exclusive_orders=True` cancels ordinary
+pending orders and queues closes of active trades before submitting the new
+order. As in Python v0.6.6, cancellation while iterating can skip the next order.
+
+With `trade_on_close=True`, noncontingent market orders (including explicit
+trade closes and finalization) use the previous close and previous bar index.
+Triggered stop-market orders use the previous close as their base but keep the
+current bar index, even when that base lies outside the current range. SL/TP
+orders still match against the current bar. Exit proxies preserve the source
+Open/Close scalar dtype.
+
+When equity reaches zero or becomes negative, the broker closes trades at the
+current close, sets cash and the remaining equity buffer to zero, and raises
+the Python `_OutOfMoneyError` caught by `Backtest.run()`. It preserves the oracle's
+list-mutation behavior: every other active trade is closed and the others remain
+observable on the strategy. This is compatibility with v0.6.6, not a new
+liquidation policy.
+
+`test_native.py` compares the two engines across leverage, hedging, exclusive
+orders, trade-on-close, partial closes, funding warnings and bankruptcy,
+including per-bar queues, positions, cash and available margin. Formal #47
+acceptance and the shared differential CI gate remain separate deliverables.
+Callable commission, moving the bar loop to Rust, zero-copy data and result
+pickling remain deferred.
+
 ## Rust tests and fuzzing (#42, #89)
+
 
 The Python extension, Rust integration tests and fuzz target use the same
 broker in `src/broker.rs`. The tests and fuzz target disable Cargo's `python`
@@ -166,15 +205,15 @@ machine speed. The committed inputs provide deterministic regression replay.
 
 ### Error paths and remaining scope
 
-An unsupported partial FIFO close is checked before any offset trades close;
-its regression asserts cash, trades and the pending queue are unchanged.
-Insufficient margin is checked **after successful FIFO offsets**: it may return
-`Err` after trades have closed and cash changed, with the failing order still
-pending. Its separate regression asserts that state. Do not use a blanket
-"every Err is atomic" property. The random accounting generator deliberately
-uses ample cash and whole-trade sizes; these two error paths are fixed tests.
-#46 will replace the unsupported outcomes as partial closes and funding
-warnings become supported, and must update these explicit scope tests.
+Partial FIFO offsets now close a reduced copy and retain the remaining trade.
+The Rust regression checks both IDs and the original opening order ID.
+Insufficient margin is checked **after successful FIFO offsets**: the broker
+returns a funding warning with the order still queued and the offset trades
+already closed. The caller delivers that warning before removing the order;
+if Python turns it into an exception, the queued order remains observable.
+Do not use a blanket "every error is atomic" property. The random accounting
+generator deliberately uses ample cash and whole-trade sizes; partial closes
+and funding-warning transitions have separate fixed tests.
 
 Zero-valued submitted order prices retain their Python scalar types in proxy
 metadata, including after a proxy is recreated; native matching still treats

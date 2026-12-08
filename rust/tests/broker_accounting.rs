@@ -1,4 +1,4 @@
-use _native::broker::{Broker, BrokerError};
+use _native::broker::{Broker, Warning};
 
 #[path = "../fuzz/model.rs"]
 mod model;
@@ -49,29 +49,29 @@ fn fixed_fuzz_inputs_replay_the_same_model() {
 #[test]
 fn reversal_closes_oldest_trades_at_unadjusted_price() {
     let mut b = broker(10_000., 0.01, 0., 0.);
-    b.submit_order(2, None, None, None, None).unwrap();
-    b.submit_order(3, None, None, None, None).unwrap();
+    b.submit_order(2.0, None, None, None, None).unwrap();
+    b.submit_order(3.0, None, None, None, None).unwrap();
     step(&mut b, 0);
-    let source = b.submit_order(-6, None, None, None, None).unwrap();
+    let source = b.submit_order(-6.0, None, None, None, None).unwrap();
     step(&mut b, 1);
     assert_eq!(b.closed_trades(), vec![0, 1]);
     assert_eq!(b.active_trades(), vec![2]);
     assert_eq!(b.trade_source(2).unwrap(), (-1, 108.9, 1, source));
-    assert_eq!(b.trade_exit(0).unwrap(), (Some(110.), Some(1), 0., true));
-    assert_eq!(b.trade_exit(1).unwrap(), (Some(110.), Some(1), 0., true));
+    assert_eq!(b.trade_exit(0).unwrap(), (Some(110.), Some(1), 0., 1));
+    assert_eq!(b.trade_exit(1).unwrap(), (Some(110.), Some(1), 0., 1));
     assert!((b.cash() - 10_045.).abs() < 1e-10);
 }
 
 #[test]
 fn close_orders_run_before_markets_and_duplicate_close_is_ignored() {
     let mut b = broker(10_000., 0., 0., 0.);
-    b.submit_order(2, None, None, None, None).unwrap();
-    b.submit_order(3, None, None, None, None).unwrap();
+    b.submit_order(2.0, None, None, None, None).unwrap();
+    b.submit_order(3.0, None, None, None, None).unwrap();
     step(&mut b, 0);
-    let market = b.submit_order(-5, None, None, None, None).unwrap();
-    b.submit_close(1).unwrap();
-    b.submit_close(0).unwrap();
-    b.submit_close(0).unwrap();
+    let market = b.submit_order(-5.0, None, None, None, None).unwrap();
+    b.submit_close(1, 1.0).unwrap();
+    b.submit_close(0, 1.0).unwrap();
+    b.submit_close(0, 1.0).unwrap();
     step(&mut b, 1);
     assert_eq!(b.closed_trades(), vec![0, 1]);
     assert_eq!(b.trade_source(2).unwrap(), (-5, 110., 1, market));
@@ -81,11 +81,11 @@ fn close_orders_run_before_markets_and_duplicate_close_is_ignored() {
 #[test]
 fn commissions_cash_and_equity_use_entry_and_exit_prices() {
     let mut b = broker(10_000., 0.01, 1., 0.001);
-    b.submit_order(2, None, None, None, None).unwrap();
+    b.submit_order(2.0, None, None, None, None).unwrap();
     step(&mut b, 0);
     assert!((b.cash() - 9_998.798).abs() < 1e-10);
     assert!((b.equity(100.) - 9_996.798).abs() < 1e-10);
-    b.submit_close(0).unwrap();
+    b.submit_close(0, 1.0).unwrap();
     step(&mut b, 1);
     // Entry 101, exit 110: gross 18; fees 1.202 + 1.22.
     assert!((b.trade_exit(0).unwrap().2 - 2.422).abs() < 1e-10);
@@ -95,36 +95,37 @@ fn commissions_cash_and_equity_use_entry_and_exit_prices() {
 }
 
 #[test]
-fn partial_fifo_rejection_precedes_any_offsets() {
+fn partial_fifo_close_preserves_remaining_trade_and_closes_a_copy() {
     let mut b = broker(10_000., 0., 0., 0.);
-    b.submit_order(2, None, None, None, None).unwrap();
-    b.submit_order(3, None, None, None, None).unwrap();
+    b.submit_order(2.0, None, None, None, None).unwrap();
+    let source = b.submit_order(3.0, None, None, None, None).unwrap();
     step(&mut b, 0);
-    let pending = b.submit_order(-3, None, None, None, None).unwrap();
-    let mut s = b.begin_step(1).unwrap();
-    assert!(matches!(
-        b.advance(&mut s),
-        Err(BrokerError::Unsupported(_))
-    ));
-    assert_eq!(b.active_trades(), vec![0, 1]);
-    assert!(b.closed_trades().is_empty());
-    assert_eq!(b.cash(), 10_000.);
-    assert_eq!(b.pending_orders(), vec![pending]);
+    b.submit_order(-3.0, None, None, None, None).unwrap();
+    step(&mut b, 1);
+    assert_eq!(b.active_trades(), vec![1]);
+    assert_eq!(b.closed_trades(), vec![0, 2]);
+    assert_eq!(b.trade_source(1).unwrap(), (2, 100., 0, source));
+    assert_eq!(b.trade_source(2).unwrap(), (1, 100., 0, source));
+    assert_eq!(b.cash(), 10_030.);
+    assert!(b.pending_orders().is_empty());
 }
 
 #[test]
 fn insufficient_margin_can_follow_successful_fifo_offsets() {
     let mut b = broker(1_000., 0., 0., 0.);
-    b.submit_order(2, None, None, None, None).unwrap();
+    b.submit_order(2.0, None, None, None, None).unwrap();
     step(&mut b, 0);
-    let pending = b.submit_order(-100, None, None, None, None).unwrap();
+    let pending = b.submit_order(-100.0, None, None, None, None).unwrap();
     let mut s = b.begin_step(1).unwrap();
-    assert!(matches!(
-        b.advance(&mut s),
-        Err(BrokerError::Unsupported(_))
-    ));
+    assert_eq!(
+        b.advance(&mut s).unwrap(),
+        Some((pending, Warning::OrderInsufficientMargin))
+    );
     assert!(b.active_trades().is_empty());
     assert_eq!(b.closed_trades(), vec![0]);
     assert_eq!(b.cash(), 1_020.);
     assert_eq!(b.pending_orders(), vec![pending]);
+    b.finish_warned_order(pending).unwrap();
+    assert_eq!(b.advance(&mut s).unwrap(), None);
+    assert!(b.pending_orders().is_empty());
 }

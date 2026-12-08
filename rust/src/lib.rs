@@ -2,13 +2,23 @@ pub mod broker;
 
 #[cfg(feature = "python")]
 mod python {
-    use super::broker::{Broker, BrokerError, OrderId, TradeId};
+    use super::broker::{Broker, BrokerError, OrderId, TradeId, Warning};
 
     use pyo3::exceptions::{PyAssertionError, PyIndexError, PyValueError};
     use pyo3::prelude::*;
 
     fn python_error(error: BrokerError) -> PyErr {
         match error {
+            BrokerError::OutOfMoney => Python::with_gil(|py| {
+                match py
+                    .import("backtesting.backtesting")
+                    .and_then(|module| module.getattr("_OutOfMoneyError"))
+                    .and_then(|exception| exception.call0())
+                {
+                    Ok(exception) => PyErr::from_value(exception),
+                    Err(import_error) => import_error,
+                }
+            }),
             BrokerError::Assertion(message) => PyAssertionError::new_err(message),
             BrokerError::InvalidIndex(message) => PyIndexError::new_err(message),
             BrokerError::InvalidValue(message) => PyValueError::new_err(message),
@@ -32,6 +42,16 @@ mod python {
 
     #[pymethods]
     impl PyBroker {
+        fn configure(
+            &mut self,
+            margin: f64,
+            hedging: bool,
+            exclusive_orders: bool,
+            trade_on_close: bool,
+        ) {
+            self.broker
+                .configure(margin, hedging, exclusive_orders, trade_on_close);
+        }
         #[getter]
         fn cash(&self) -> f64 {
             self.broker.cash()
@@ -57,7 +77,7 @@ mod python {
         #[pyo3(signature = (size, limit=None, stop=None, sl=None, tp=None))]
         fn submit_order(
             &mut self,
-            size: i64,
+            size: f64,
             limit: Option<f64>,
             stop: Option<f64>,
             sl: Option<f64>,
@@ -68,8 +88,10 @@ mod python {
                 .map_err(python_error)
         }
 
-        fn submit_close(&mut self, trade_id: TradeId) -> PyResult<()> {
-            self.broker.submit_close(trade_id).map_err(python_error)
+        fn submit_close(&mut self, trade_id: TradeId, portion: f64) -> PyResult<()> {
+            self.broker
+                .submit_close(trade_id, portion)
+                .map_err(python_error)
         }
 
         fn cancel(&mut self, id: OrderId) -> PyResult<()> {
@@ -104,7 +126,7 @@ mod python {
             self.broker.closed_trades()
         }
 
-        fn order(&self, id: OrderId) -> PyResult<(i64, Option<TradeId>)> {
+        fn order(&self, id: OrderId) -> PyResult<(f64, Option<TradeId>)> {
             self.broker.order(id).map_err(python_error)
         }
 
@@ -119,7 +141,11 @@ mod python {
             self.broker.trade_source(id).map_err(python_error)
         }
 
-        fn trade_exit(&self, id: TradeId) -> PyResult<(Option<f64>, Option<usize>, f64, bool)> {
+        fn trade_size_is_float(&self, id: TradeId) -> PyResult<bool> {
+            self.broker.trade_size_is_float(id).map_err(python_error)
+        }
+
+        fn trade_exit(&self, id: TradeId) -> PyResult<(Option<f64>, Option<usize>, f64, u8)> {
             self.broker.trade_exit(id).map_err(python_error)
         }
 
@@ -151,6 +177,10 @@ mod python {
             self.broker.equity(close)
         }
 
+        fn margin_available(&self, close: f64) -> f64 {
+            self.broker.margin_available(close)
+        }
+
         fn step(
             slf: Py<Self>,
             py: Python<'_>,
@@ -168,11 +198,16 @@ mod python {
                     .broker
                     .advance(&mut step)
                     .map_err(python_error)?;
-                let Some(id) = next else {
+                let Some((id, warning)) = next else {
                     return Ok(());
                 };
                 // A Python warning handler may inspect or change the broker.
-                warn.call0()?;
+                let kind = match warning {
+                    Warning::Contingent => "contingent",
+                    Warning::RelativeOrderInsufficientMargin => "relative-sized order",
+                    Warning::OrderInsufficientMargin => "order",
+                };
+                warn.call1((kind,))?;
                 slf.borrow_mut(py)
                     .broker
                     .finish_warned_order(id)

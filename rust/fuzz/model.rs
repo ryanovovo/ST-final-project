@@ -122,10 +122,14 @@ pub fn check(data: &[u8]) {
 
         let mut expected_queue = Vec::new();
         for &market in &markets {
-            expected_queue.push(broker.submit_order(market, None, None, None, None).unwrap());
+            expected_queue.push(
+                broker
+                    .submit_order(market as f64, None, None, None, None)
+                    .unwrap(),
+            );
         }
         for &id in &closes {
-            broker.submit_close(id).unwrap();
+            broker.submit_close(id, 1.0).unwrap();
         }
         let before = broker.pending_orders();
         assert_eq!(
@@ -259,7 +263,7 @@ pub fn check(data: &[u8]) {
             assert_close(entry, expected_entry(units, entry_bar));
             assert_eq!(
                 broker.trade_exit(id).unwrap(),
-                (None, None, 0.0, false),
+                (None, None, 0.0, 0),
                 "active trade {id} exit state on bar {index}"
             );
             cash -= fee(units, entry);
@@ -272,7 +276,7 @@ pub fn check(data: &[u8]) {
             let (exit, exit_bar) = (exit.unwrap(), exit_bar.unwrap());
             assert!(units != 0 && entry_bar <= exit_bar && exit_bar <= index);
             assert_close(entry, expected_entry(units, entry_bar));
-            assert!(at_open);
+            assert_eq!(at_open, 1);
             assert_eq!(
                 exit, bars[exit_bar].open,
                 "closed trade {id} exit price on bar {index}"
