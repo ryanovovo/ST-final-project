@@ -15,7 +15,7 @@ Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產�
 | #42 | 共用純 Rust broker 與 cargo-fuzz | 已合併（#73） |
 | #45 | limit、stop、stop-limit、SL/TP、取消與替換、同根重跑 | #74 已合併至 `3748cf9`；#47 正式驗收尚未完成 |
 | #89 | 純 Rust 單元測試、固定 fuzz 輸入重放、order ID 比對 | #90 `d7c77b6` 的 CI 通過，12/8 隊友核准同一 head 後已 squash 合併至 `1470bd5` |
-| #46 | 比例下單、部分平倉、margin、hedging、exclusive orders、trade-on-close、破產 | #91 `06e77af` 已有本機及隊友獨立驗證；待整合 master、GitHub CI、正式核准與 #47 驗收；#48 的差分 CI job 已合併 |
+| #46 | 比例下單、部分平倉、margin、hedging、exclusive orders、trade-on-close、破產 | #91 `2abd059` 已整合 master 並轉 Ready，本機驗證完成；[GitHub CI](https://github.com/ryanovovo/ST-final-project/actions/runs/48008620482) 結果見連結，正式隊友核准與 #47 驗收待完成；#48 的差分 CI job 已合併 |
 
 ## 2. 為什麼先移植 broker
 
@@ -59,6 +59,9 @@ Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產�
 |---|---|---|
 | #90 `d7c77b6`（12/4） | 27 native、6 Rust、既有差分 `ci` profile 12 passed／0 skipped、5 個 #45 固定 oracle 案例；[CI 47291007738](https://github.com/ryanovovo/ST-final-project/actions/runs/47291007738) 成功；[12/8 同 head 隊友核准](https://github.com/ryanovovo/ST-final-project/pull/90#pullrequestreview-6234503811) 後合併至 `1470bd5` | 不代表 #47 完整範圍已驗收，也不代表 #95 的 Rust fmt／clippy／cargo-test CI 已合併 |
 | #91 `06e77af`（12/4、12/8） | 38 native、6 Rust、既有差分 12 passed／0 skipped、2 個 #46 固定 oracle；[隊友獨立 review](https://github.com/ryanovovo/ST-final-project/pull/91#pullrequestreview-6234503994) 另記錄 3,000 組隨機 Python/Rust 對照零不一致（544 組破產、2,232 組有部分平倉），以及反轉 trade-on-close 的 sanity check 20 組抓到 19 組 | 3,000 組為隊友記錄的獨立實驗，未提交的腳本不能當作可重現的 repo 測試；review 狀態仍為 COMMENTED，非正式 approval，亦非 #47 分批驗收 |
+| #91 master 整合 `2abd059`（12/8） | [最終 head 驗證摘要](https://github.com/ryanovovo/ST-final-project/pull/91#issuecomment-7509229276)：release 建置、41 native、6 Rust、12 既有差分／0 skipped、2 個外部 oracle；Python 回歸 144 項 OK（2 timing skips、27 expected failures）；三個 10k-bar workload 的交易數與最終 equity 相同；[GitHub CI](https://github.com/ryanovovo/ST-final-project/actions/runs/48008620482) 以連結的最新結果為準 | 已完成 master 整合與本機驗證，仍需隊友對最終 head 正式 approval；不取代 #47 驗收或 #50 效能量測 |
+
+新增三個 native 測試方法共 40 個 subcases：多空 bracket 的精確 high/low 與一 ULP 外側、stop/limit 進場的同根重跑與 warning 端點，以及 margin 剛好足夠／超一單位（含槓桿與固定費用）。固定案例獨立斷言成交 bar／價格、warning、queue 及資金；針對性的 trigger、margin 與六個條件進場重跑／warning 比較條件 mutation 均能被抓到。這是指定 predicate 的偵測證據，沒有重跑 #98 的完整 cargo-mutants score，也沒有宣稱其所有 at-open dtype survivors 已消除。[#47 交接](https://github.com/ryanovovo/ST-final-project/issues/47#issuecomment-7509222560) 保留各批正式驗收與已知差異的待辦。
 
 #74/#90/#91 的完整 Python regression 曾遇 forkserver socket 沙箱限制，個別執行另有 timing 門檻失敗；PR 已記錄允許 socket、停止平行編譯後的成功重跑。不能將它們寫成首次完整執行零失敗。
 
@@ -70,7 +73,7 @@ Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產�
 - Callable commission、把 Python bar loop 移入 Rust、zero-copy、結果 pickle 仍延後。支援 dtype 與數值限制以對應版本的 [rust/README.md](../rust/README.md) 為準。
 - Fuzz 模型生成市價單與平倉動作，沒有生成 limit／stop／SL/TP；不能把 fuzz inputs 數當作條件單覆蓋率。條件單靠固定對照與 #47 的差分輸入驗證。
 - `pending.contains` 與線性 remove 仍可能造成掛單多時 O(n²)。Python oracle 的 `_process_orders` 也逐單以 `order not in self.orders` 查找並以 `self.orders.remove(order)` 移除，具有相同的線性查找／移除複雜度；#50 需記錄 queue 規模再解讀效能，不在本次證據整理中宣稱已最佳化。
-- #47 還需在整合後的 master 驗收 #44/#45（12/6 前）、#46/#23（12/13 前）；#48 已完成，差分 CI job 隨 #80（`0a26035`）合併，required check 仍由 #47 通知 repository owner 設定。#49 的量測已提交 [PR #98](https://github.com/ryanovovo/ST-final-project/pull/98)，尚待 review／整合；其指出的 B5 同根 SL/TP 端點與保證金上限測試缺口，需由 #46/#47 對照補齊。#50 最終效能與全組 review 尚待完成。
+- #47 還需在整合後的 master 驗收 #44/#45（原定 12/6，現仍待完成）、#46/#23（12/13 前）；#48 已完成，差分 CI job 隨 #80（`0a26035`）合併，required check 仍由 #47 通知 repository owner 設定。#49 的量測已提交 [PR #98](https://github.com/ryanovovo/ST-final-project/pull/98)，尚待 review／整合；其指出的 B5 同根 SL/TP 端點與保證金上限已有 #91 的固定 native 回歸補強（見第 4 節），#47 的正式差分範圍與統計仍須對照補齊。#50 最終效能與全組 review 尚待完成。
 
 ## 6. 簡報建議順序
 
