@@ -1,4 +1,10 @@
 target/
-corpus/
+corpus/*
+!corpus/broker_accounting/
+corpus/broker_accounting/*
+!corpus/broker_accounting/fifo-reversal
+!corpus/broker_accounting/close-priority
+!corpus/broker_accounting/duplicate-close
+!corpus/broker_accounting/rebate-spread
 artifacts/
 coverage/

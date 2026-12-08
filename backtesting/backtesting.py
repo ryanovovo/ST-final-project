@@ -1136,19 +1136,23 @@ class _RustOrder(Order):
 
     @property
     def limit(self):
-        return self._broker._core.order_prices(self._id)[0]
+        price = self._broker._core.order_prices(self._id)[0]
+        return self._broker._zero_prices.get((self._id, 0), price) if price == 0 else price
 
     @property
     def stop(self):
-        return self._broker._core.order_prices(self._id)[1]
+        price = self._broker._core.order_prices(self._id)[1]
+        return self._broker._zero_prices.get((self._id, 1), price) if price == 0 else price
 
     @property
     def sl(self):
-        return self._broker._core.order_prices(self._id)[2]
+        price = self._broker._core.order_prices(self._id)[2]
+        return self._broker._zero_prices.get((self._id, 2), price) if price == 0 else price
 
     @property
     def tp(self):
-        return self._broker._core.order_prices(self._id)[3]
+        price = self._broker._core.order_prices(self._id)[3]
+        return self._broker._zero_prices.get((self._id, 3), price) if price == 0 else price
 
     @property
     def is_contingent(self):
@@ -1252,6 +1256,7 @@ class _RustBroker:
         self._data = data
         self._spread = spread
         self._tags: dict[int, object] = {}
+        self._zero_prices: dict[tuple[int, int], object] = {}
         self._order_proxies: WeakValueDictionary[int, _RustOrder] = WeakValueDictionary()
         self._trade_proxies: WeakValueDictionary[int, _RustTrade] = WeakValueDictionary()
         self.position = Position(self)
@@ -1368,6 +1373,10 @@ class _RustBroker:
             raise ValueError(f"Short orders require: TP ({tp}) < LIMIT ({reference}) < SL ({sl})")
         order_id = self._core.submit_order(int(size), limit, stop, sl, tp)
         self._tags[order_id] = tag
+        # Python keeps false-valued scalar types instead of applying float().
+        for field, price in enumerate((limit, stop, sl, tp)):
+            if price is not None and price == 0:
+                self._zero_prices[order_id, field] = price
         return self._order(order_id)
 
 
