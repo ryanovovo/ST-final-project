@@ -896,6 +896,42 @@ class TestNativeCompleteAccounting(unittest.TestCase):
                                   actual['_strategy'].closed_trades):
             self.assertEqual(type(native.exit_price), type(oracle.exit_price))
 
+    def test_same_bar_brackets_include_exact_high_low_boundaries(self):
+        for side, kind, boundary in product(('buy', 'sell'), ('sl', 'tp'), (True, False)):
+            low_trigger = (side == 'buy') == (kind == 'sl')
+            edge = 95. if low_trigger else 105.
+            # One ULP beyond the bar must remain pending; touching must fill.
+            trigger = edge if boundary else np.nextafter(
+                edge, -np.inf if low_trigger else np.inf)
+            with self.subTest(side=side, kind=kind, boundary=boundary):
+                actions = {2: [(side, dict(size=1, **{kind: trigger}))]}
+                _, actual = self.compare_program(
+                    order_feed((100, 105, 95, 100), FLAT_BAR, FLAT_BAR),
+                    actions, finalize_trades=True)
+                trades = actual['_trades']
+                self.assertEqual(trades.EntryBar.tolist(), [3])
+                self.assertEqual(trades.ExitBar.tolist(), [3 if boundary else 5])
+                self.assertEqual(trades.ExitPrice.tolist(), [edge if boundary else 100.])
+                self.assertEqual(trades.Size.tolist(), [1 if side == 'buy' else -1])
+
+    def test_margin_capacity_accepts_equality_and_rejects_one_unit_over(self):
+        for side, margin, commission, over in product(
+                ('buy', 'sell'), (1., .5), (0., (10., 0.)), (False, True)):
+            # At price 100, ten units plus a fixed fee use the exact budget.
+            fee = 0. if commission == 0 else commission[0]
+            cash = (1000. + fee) * margin
+            size = 10 + int(over)
+            with self.subTest(side=side, margin=margin, commission=commission, over=over):
+                _, actual = self.compare_program(
+                    order_feed(FLAT_BAR, FLAT_BAR),
+                    {1: [(side, dict(size=size))]}, cash=cash, margin=margin,
+                    commission=commission, finalize_trades=True)
+                self.assertEqual(actual['_trades'].Size.tolist(),
+                                 [] if over else [10 if side == 'buy' else -10])
+                observed = actual['_strategy'].observations[1]
+                self.assertEqual(len(observed[2]), 0 if over else 1)
+                self.assertEqual(observed[3], cash if over else cash - fee)
+
     def test_seeded_mixed_accounting(self):
         for seed in range(32):
             rng = np.random.default_rng(seed)
