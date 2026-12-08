@@ -310,7 +310,7 @@ impl Broker {
         let order = self
             .orders
             .get(id)
-            .ok_or_else(|| BrokerError::InvalidIndex("unknown order ID"))?;
+            .ok_or(BrokerError::InvalidIndex("unknown order ID"))?;
         Ok((order.size, order.parent_trade))
     }
 
@@ -321,7 +321,7 @@ impl Broker {
         let p = self
             .orders
             .get(id)
-            .ok_or_else(|| BrokerError::InvalidIndex("unknown order ID"))?
+            .ok_or(BrokerError::InvalidIndex("unknown order ID"))?
             .prices;
         Ok((p.limit, p.stop, p.sl, p.tp))
     }
@@ -475,7 +475,7 @@ impl Broker {
             .pending
             .iter()
             .position(|&pending| pending == id)
-            .ok_or_else(|| BrokerError::InvalidValue("list.remove(x): x not in list"))?;
+            .ok_or(BrokerError::InvalidValue("list.remove(x): x not in list"))?;
         self.pending.remove(index);
         Ok(())
     }
@@ -617,7 +617,7 @@ impl Broker {
     fn get_trade(&self, id: TradeId) -> Result<&Trade, BrokerError> {
         self.trades
             .get(id)
-            .ok_or_else(|| BrokerError::InvalidIndex("unknown trade ID"))
+            .ok_or(BrokerError::InvalidIndex("unknown trade ID"))
     }
 
     fn active_trades_iter(&self) -> impl Iterator<Item = &Trade> {

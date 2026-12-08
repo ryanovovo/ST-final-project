@@ -231,9 +231,9 @@ not a claim that worst-case behavior is negligible.
 
 ### CI ownership and earlier measurements
 
-#78 owns the separate cached Linux fuzz smoke job (15–30 seconds), plus
-`cargo test --no-default-features`, fmt and clippy. Longer campaigns stay
-available locally or on scheduled runs. The first AddressSanitizer campaign
+CI runs a 20-second fuzz smoke job, plus `cargo test --no-default-features`,
+fmt and clippy; see [Rust checks in CI](#rust-checks-in-ci-78). Longer
+campaigns stay available locally. The first AddressSanitizer campaign
 completed 124,262 inputs in 61 seconds without findings; installation took
 about 35 seconds, first instrumented build about 41 seconds and warm rebuild
 about 2 seconds. An earlier stable unsanitized run completed 352,211 inputs
@@ -274,3 +274,34 @@ tests that save their input to `DIFF_FAILURE_DIR`. To replay a failure, run the
 `ci` command above on the same commit; it repeats the same examples. A failing
 Hypothesis test also prints a `@reproduce_failure(...)` decorator in `pytest.log`;
 add it to the test temporarily to rerun exactly that example.
+
+## Rust checks in CI (#78)
+
+The `native-build` job checks the Rust code before running the Python tests. Run
+the same commands from the repository root:
+
+```sh
+rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+cargo +1.100.0 fmt --manifest-path rust/Cargo.toml --check
+cargo +1.100.0 fmt --manifest-path rust/fuzz/Cargo.toml --check
+VIRTUAL_ENV="$PWD/.venv" cargo +1.100.0 clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+cargo +1.100.0 clippy --manifest-path rust/Cargo.toml --all-targets --no-default-features -- -D warnings
+cargo test --manifest-path rust/Cargo.toml --no-default-features
+```
+
+rustfmt and clippy use a pinned toolchain, like flake8 and mypy in `uv.lock`, so a
+new stable release cannot fail CI with lints that did not exist before. To update
+it, change `RUST_LINT_TOOLCHAIN` in `.github/workflows/ci.yml` and the version
+above, then fix any new findings in the same pull request. Clippy runs once with
+the default `python` feature (PyO3 finds the interpreter through `VIRTUAL_ENV`) and
+once without it, which also checks that `src/broker.rs` builds without PyO3.
+`cargo test` runs without the `python` feature because the test binaries would
+otherwise need to link libpython.
+
+`rust/Cargo.toml` allows clippy's `type_complexity`: the PyO3 methods return plain
+tuples, such as the four optional order prices.
+
+The `fuzz-smoke` job runs the fuzz target for 20 seconds with stable Rust and
+`-s none`, and uploads `rust/fuzz/artifacts` if it fails. It caches cargo-fuzz
+and the fuzz build, and it is not a required check. The local commands and
+longer AddressSanitizer runs are described in the fuzzing section above.
