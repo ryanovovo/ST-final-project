@@ -101,7 +101,7 @@ jobs:
       - run: cargo "+$RUST_LINT_TOOLCHAIN" clippy --manifest-path rust/Cargo.toml --all-targets --no-default-features -- -D warnings
       # With the python feature, test binaries would need to link libpython
       - run: cargo test --manifest-path rust/Cargo.toml --no-default-features
-      - run: uv run --no-sync python -m unittest backtesting.test.test_native
+      - run: uv run --no-sync python -m unittest backtesting.test.test_native backtesting.test.test_native_random
       # The suite's custom entry point treats macOS's existing spawn warning as an error.
       - run: uv run --no-sync python -m unittest backtesting.test._test
 
