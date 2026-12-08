@@ -837,9 +837,6 @@ def test_rust_order_execution_matches_python(strategy):
 
     assert expected.error is None, repr(expected.error)
 
-    if isinstance(actual.error, UnsupportedEngineFeatureError):
-        pytest.skip("Rust order support is pending integration of #44/#45")
-
     assert actual.error is None, repr(actual.error)
     assert len(expected.result["_trades"]) == 1
     assert len(actual.result["_trades"]) == 1
