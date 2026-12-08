@@ -192,9 +192,9 @@ not a claim that worst-case behavior is negligible.
 
 ### CI ownership and earlier measurements
 
-#78 owns the separate cached Linux fuzz smoke job (15–30 seconds), plus
-`cargo test --no-default-features`, fmt and clippy. Longer campaigns stay
-available locally or on scheduled runs. The first AddressSanitizer campaign
+CI runs a 20-second fuzz smoke job, plus `cargo test --no-default-features`,
+fmt and clippy; see [Rust checks in CI](#rust-checks-in-ci-78). Longer
+campaigns stay available locally. The first AddressSanitizer campaign
 completed 124,262 inputs in 61 seconds without findings; installation took
 about 35 seconds, first instrumented build about 41 seconds and warm rebuild
 about 2 seconds. An earlier stable unsanitized run completed 352,211 inputs

@@ -10,7 +10,9 @@ struct Bar {
 
 fn bars(bytes: &[u8]) -> Vec<Bar> {
     bytes
-        .chunks_exact(6)
+        .as_chunks::<6>()
+        .0
+        .iter()
         .take(64)
         .map(|row| {
             let open = 32.0 + f64::from(row[0]) / 4.0;
