@@ -33,6 +33,7 @@ def compare_values(expected, actual, path="result"):
         assert isinstance(actual, pd.DataFrame), f"{path}: expected DataFrame"
         assert expected.index.equals(actual.index), f"{path}: index differs"
         assert expected.columns.equals(actual.columns), f"{path}: columns differ"
+        assert expected.dtypes.equals(actual.dtypes), f"{path}: dtypes differ"
         for column in expected.columns:
             for i in range(len(expected)):
                 compare_values(expected[column].iloc[i], actual[column].iloc[i],
@@ -42,6 +43,7 @@ def compare_values(expected, actual, path="result"):
     if isinstance(expected, pd.Series):
         assert isinstance(actual, pd.Series), f"{path}: expected Series"
         assert expected.index.equals(actual.index), f"{path}: field names differ"
+        assert expected.dtype == actual.dtype, f"{path}: dtype differs"
         for key in expected.index:
             # Strategy instances have identity and mutable internals; they are not
             # part of the externally observable result.
@@ -78,6 +80,9 @@ def compare_values(expected, actual, path="result"):
         return
 
     if isinstance(expected, (numbers.Real, np.floating)):
+        assert not isinstance(actual, (numbers.Integral, np.integer)), (
+            f"{path}: float/integer type differs"
+        )
         assert isinstance(actual, (numbers.Real, np.floating)), f"{path}: number type differs"
         left, right = float(expected), float(actual)
         if math.isnan(left) or math.isnan(right):
@@ -164,6 +169,10 @@ def compare_outcomes(expected, actual, *, unsupported_reason=None):
         assert type(expected.error) is type(actual.error), (
             "exception type differs"
         )
+        assert expected.error_stage == actual.error_stage, (
+            f"exception stage differs: {expected.error_stage!r} "
+            f"!= {actual.error_stage!r}"
+        )
         return "matched_exception"
 
     compare_values(expected.result, actual.result)
@@ -172,23 +181,84 @@ def compare_outcomes(expected, actual, *, unsupported_reason=None):
 
 def assert_equivalent(expected, actual, *, data=None, scenario="unknown",
                       options=None, artifact_dir=None,
-                      unsupported_reason=None):
-    """Raise on a mismatch and optionally persist its exact input for replay."""
+                      unsupported_reason=None, seed=None,
+                      hypothesis_settings=None, strategy_params=None,
+                      reproduce_failure=None):
+    """Compare outcomes, preserving reproducible artifacts on failure."""
     try:
         return compare_outcomes(
             expected, actual, unsupported_reason=unsupported_reason)
     except AssertionError as exc:
         if artifact_dir is not None and data is not None:
-            folder = Path(artifact_dir)
-            folder.mkdir(parents=True, exist_ok=True)
-            data.to_csv(folder / "failing_ohlc.csv", index_label="Date")
-            (folder / "failure.json").write_text(
-                json.dumps({"scenario": scenario, "options": options or {},
-                            "error": str(exc),
-                            "note": "Replay failing_ohlc.csv with the recorded strategy/options"},
-                           ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            try:
+                from hashlib import sha256
+                from uuid import uuid4
+
+                folder = Path(artifact_dir)
+                folder.mkdir(parents=True, exist_ok=True)
+
+                test_id = os.environ.get("PYTEST_CURRENT_TEST")
+                identifier = (
+                    sha256(test_id.encode("utf-8")).hexdigest()[:16]
+                    if test_id else uuid4().hex
+                )
+                # Use a fresh CSV for each attempt. The stable JSON file
+                # is the commit point for the new artifact pair.
+                csv_name = f"failing_ohlc-{identifier}-{uuid4().hex}.csv"
+                json_name = f"failure-{identifier}.json"
+                csv_path = folder / csv_name
+                json_path = folder / json_name
+                json_tmp = folder / f".{json_name}-{uuid4().hex}.tmp"
+
+                previous_csv = None
+                if json_path.exists():
+                    previous = json.loads(json_path.read_text(encoding="utf-8"))
+                    previous_csv = previous.get("input_csv")
+
+                metadata = {
+                    "scenario": scenario,
+                    "options": options if options is not None else {},
+                    "strategy_params": (
+                        strategy_params if strategy_params is not None else {}
+                    ),
+                    "seed": seed,
+                    "hypothesis_settings": hypothesis_settings,
+                    "reproduce_failure": reproduce_failure,
+                    "input_csv": csv_name,
+                    "error": str(exc),
+                }
+
+                try:
+                    data.to_csv(csv_path, index_label="Date")
+                    json_tmp.write_text(
+                        json.dumps(
+                            metadata, ensure_ascii=False, indent=2,
+                            default=repr,
+                        ) + "\n",
+                        encoding="utf-8",
+                    )
+                    os.replace(json_tmp, json_path)
+                except Exception:
+                    csv_path.unlink(missing_ok=True)
+                    json_tmp.unlink(missing_ok=True)
+                    raise
+
+                # Remove the previous CSV only after the new JSON points
+                # to the newly completed CSV.
+                if (
+                    isinstance(previous_csv, str)
+                    and previous_csv.startswith(f"failing_ohlc-{identifier}")
+                    and previous_csv.endswith(".csv")
+                    and Path(previous_csv).name == previous_csv
+                    and previous_csv != csv_name
+                ):
+                    try:
+                        (folder / previous_csv).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            except Exception as artifact_error:
+                # Keep the original mismatch and report the artifact problem.
+                exc.add_note(f"Failure artifact could not be saved: {artifact_error}")
         raise
 
 
@@ -309,13 +379,22 @@ def altered_equity(outcome):
 
 @settings(deadline=None)
 @given(data=ohlc_data(), strategy=st.sampled_from(STRATEGIES))
-def test_python_matches_python(data, strategy):
+def test_python_matches_python(data, strategy, request):
     options = {"cash": 10000, "commission": 0.001, "finalize_trades": True}
     left = run_python(data, strategy, options)
     right = run_python(data, strategy, options)
     assert left.error is None, repr(left.error)
-    assert_equivalent(left, right, data=data, scenario=strategy.__name__,
-                      options=options, artifact_dir=os.environ.get("DIFF_FAILURE_DIR"))
+    assert_equivalent(
+        left, right, data=data, scenario=strategy.__name__,
+        options=options, artifact_dir=os.environ.get("DIFF_FAILURE_DIR"),
+        seed=request.config.getoption("--hypothesis-seed", default=None),
+        hypothesis_settings={
+            "profile": settings.get_current_profile_name(),
+            "max_examples": settings.default.max_examples,
+            "deadline": None,
+        },
+        strategy_params={},
+    )
 
 
 def test_real_trade_and_entry_price_mutation():
@@ -345,9 +424,9 @@ def test_modified_equity_is_detected(tmp_path):
     with pytest.raises(AssertionError, match="Equity"):
         assert_equivalent(reference, faulty, data=data, scenario="NoOp",
                           artifact_dir=tmp_path)
-    assert (tmp_path / "failing_ohlc.csv").exists()
-    assert json.loads((tmp_path / "failure.json").read_text())["scenario"] == "NoOp"
-    assert len(pd.read_csv(tmp_path / "failing_ohlc.csv")) == len(data)
+    assert (next(tmp_path.glob("failing_ohlc-*.csv"))).exists()
+    assert json.loads((next(tmp_path.glob("failure-*.json"))).read_text())["scenario"] == "NoOp"
+    assert len(pd.read_csv(next(tmp_path.glob("failing_ohlc-*.csv")))) == len(data)
 
 
 def test_warning_and_exception_comparison():
@@ -415,6 +494,8 @@ def test_unsupported_requires_explicit_reason():
 def test_hypothesis_shrinks_actual_mismatch(tmp_path):
     """Search and shrink a real comparison failure to its smallest bar count."""
     def reveals_bug(data):
+        if len(data) < 12:
+            return False
         original = run_python(data, NoOp)
         faulty = altered_equity(run_python(data, NoOp))
         try:
@@ -425,14 +506,15 @@ def test_hypothesis_shrinks_actual_mismatch(tmp_path):
 
     minimal = find(ohlc_data(), reveals_bug,
                    settings=settings(max_examples=200, deadline=None))
-    assert len(minimal) == 8
+    assert len(minimal) == 12
+    assert not reveals_bug(minimal.iloc[:-1])
     assert (minimal["Low"] <= minimal[["Open", "Close"]].min(axis=1)).all()
     assert (minimal["High"] >= minimal[["Open", "Close"]].max(axis=1)).all()
     with pytest.raises(AssertionError, match="Equity"):
         assert_equivalent(run_python(minimal, NoOp),
                           altered_equity(run_python(minimal, NoOp)),
                           data=minimal, scenario="shrunk-NoOp", artifact_dir=tmp_path)
-    assert len(pd.read_csv(tmp_path / "failing_ohlc.csv")) == 8
+    assert len(pd.read_csv(next(tmp_path.glob("failing_ohlc-*.csv")))) == 12
 
 
 @given(data=ohlc_data())
@@ -555,3 +637,178 @@ def test_rust_unsupported_setting_is_classified():
         actual,
         unsupported_reason="Rust callable commission is not supported",
     ) == "unsupported"
+
+
+def test_numeric_type_comparison_is_symmetric():
+    # Python / NumPy 的相同數值整數可以比較。
+    compare_values(1, np.int64(1))
+    compare_values(1.0, np.float64(1.0))
+
+    # int 與 float 不論誰是 expected 都必須拒絕。
+    for expected, actual in ((1, 1.0), (1.0, 1)):
+        with pytest.raises(AssertionError, match="type differs"):
+            compare_values(expected, actual)
+
+    # DataFrame 的數值相等，也不代表 dtype 相同。
+    integer_frame = pd.DataFrame({"Size": [1, 2]})
+    float_frame = pd.DataFrame({"Size": [1.0, 2.0]})
+
+    for expected, actual in (
+        (integer_frame, float_frame),
+        (float_frame, integer_frame),
+    ):
+        with pytest.raises(AssertionError, match="dtypes differ"):
+            compare_values(expected, actual)
+
+    integer_series = pd.Series([1, 2])
+    float_series = pd.Series([1.0, 2.0])
+
+    for expected, actual in (
+        (integer_series, float_series),
+        (float_series, integer_series),
+    ):
+        with pytest.raises(AssertionError, match="dtype differs"):
+            compare_values(expected, actual)
+
+
+def test_exception_stage_comparison():
+    construction_error = Outcome(error=ValueError("bad"), error_stage="init")
+    execution_error = Outcome(error=ValueError("bad"), error_stage="run")
+
+    assert compare_outcomes(
+        construction_error, construction_error
+    ) == "matched_exception"
+
+    assert compare_outcomes(
+        execution_error, execution_error
+    ) == "matched_exception"
+
+    for expected, actual in (
+        (construction_error, execution_error),
+        (execution_error, construction_error),
+    ):
+        with pytest.raises(AssertionError, match="exception stage differs"):
+            compare_outcomes(expected, actual)
+
+
+def test_failure_artifacts_are_unique_and_reproducible(tmp_path, monkeypatch):
+    data = pd.DataFrame(
+        {"Open": [100.], "High": [101.], "Low": [99.], "Close": [100.]},
+        index=pd.date_range("2024-01-01", periods=1),
+    )
+
+    def commission(size, price):
+        return 0.001 * size * price
+
+    for _ in range(2):
+        with pytest.raises(AssertionError, match="result"):
+            assert_equivalent(
+                Outcome(result=1.0),
+                Outcome(result=2.0),
+                data=data,
+                scenario="CallableCommission",
+                options={"commission": commission},
+                strategy_params={"period": 10},
+                seed=20261125,
+                hypothesis_settings={"max_examples": 25, "deadline": None},
+                reproduce_failure="example-blob",
+                artifact_dir=tmp_path,
+            )
+
+    # Repeated failures in one test overwrite the same artifact.
+    assert len(list(tmp_path.glob("failure-*.json"))) == 1
+    assert len(list(tmp_path.glob("failing_ohlc-*.csv"))) == 1
+
+    # A different pytest test keeps its own artifact.
+    monkeypatch.setenv(
+        "PYTEST_CURRENT_TEST",
+        "backtesting/test/test_differential.py::other_test (call)",
+    )
+    with pytest.raises(AssertionError, match="result"):
+        assert_equivalent(
+            Outcome(result=1.0),
+            Outcome(result=2.0),
+            data=data,
+            scenario="AnotherTest",
+            artifact_dir=tmp_path,
+        )
+
+    metadata_files = list(tmp_path.glob("failure-*.json"))
+    csv_files = list(tmp_path.glob("failing_ohlc-*.csv"))
+    assert len(metadata_files) == 2
+    assert len(csv_files) == 2
+
+    for path in metadata_files:
+        metadata = json.loads(path.read_text())
+        if metadata["scenario"] == "CallableCommission":
+            assert metadata["seed"] == 20261125
+            assert metadata["hypothesis_settings"]["max_examples"] == 25
+            assert metadata["strategy_params"]["period"] == 10
+            assert metadata["reproduce_failure"] == "example-blob"
+            assert "commission" in metadata["options"]
+        assert Path(tmp_path / metadata["input_csv"]).exists()
+
+
+def test_json_write_failure_preserves_previous_artifact(tmp_path, monkeypatch):
+    test_id = "test_differential.py::artifact_pair (call)"
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", test_id)
+
+    first = pd.DataFrame({"Close": range(17)})
+    second = pd.DataFrame({"Close": range(12)})
+
+    with pytest.raises(AssertionError, match="result"):
+        assert_equivalent(
+            Outcome(result=1.0), Outcome(result=2.0),
+            data=first, scenario="First",
+            artifact_dir=tmp_path,
+        )
+
+    json_path, = tmp_path.glob("failure-*.json")
+    old_json = json_path.read_text()
+    old_csv = tmp_path / json.loads(old_json)["input_csv"]
+    old_csv_content = old_csv.read_text()
+
+    original_write_text = Path.write_text
+
+    def fail_json_write(path, *args, **kwargs):
+        if path.name.endswith(".json-" + suffix):
+            raise AssertionError("unreachable")
+        if path.name.startswith(".failure-") and path.name.endswith(".tmp"):
+            raise OSError("disk full")
+        return original_write_text(path, *args, **kwargs)
+
+    suffix = "unused"
+    monkeypatch.setattr(Path, "write_text", fail_json_write)
+
+    with pytest.raises(AssertionError, match="result") as info:
+        assert_equivalent(
+            Outcome(result=1.0), Outcome(result=2.0),
+            data=second, scenario="Second",
+            artifact_dir=tmp_path,
+        )
+
+    assert any("could not be saved" in note.lower()
+               for note in info.value.__notes__)
+    assert json_path.read_text() == old_json
+    assert old_csv.read_text() == old_csv_content
+    assert len(list(tmp_path.glob("failure-*.json"))) == 1
+    assert len(list(tmp_path.glob("failing_ohlc-*.csv"))) == 1
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_artifact_write_failure_preserves_assertion(tmp_path, monkeypatch):
+    data = pd.DataFrame({"Close": [100.]})
+
+    def fail_write(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", fail_write)
+
+    with pytest.raises(AssertionError, match="result"):
+        assert_equivalent(
+            Outcome(result=1.0),
+            Outcome(result=2.0),
+            data=data,
+            scenario="DiskFailure",
+            artifact_dir=tmp_path,
+        )

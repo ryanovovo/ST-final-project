@@ -46,6 +46,7 @@ struct OrderPrices {
 #[derive(Clone, Copy)]
 struct Order {
     size: f64,
+    size_is_float: bool,
     parent_trade: Option<TradeId>,
     prices: OrderPrices,
 }
@@ -228,6 +229,7 @@ impl Broker {
         Ok(self.enqueue(
             Order {
                 size,
+                size_is_float: true,
                 parent_trade: None,
                 prices: OrderPrices {
                     limit,
@@ -249,6 +251,7 @@ impl Broker {
         self.enqueue(
             Order {
                 size: close_size,
+                size_is_float: true,
                 parent_trade: Some(trade_id),
                 prices: OrderPrices::default(),
             },
@@ -310,8 +313,15 @@ impl Broker {
         let order = self
             .orders
             .get(id)
-            .ok_or_else(|| BrokerError::InvalidIndex("unknown order ID"))?;
+            .ok_or(BrokerError::InvalidIndex("unknown order ID"))?;
         Ok((order.size, order.parent_trade))
+    }
+
+    pub fn order_size_is_float(&self, id: OrderId) -> Result<bool, BrokerError> {
+        self.orders
+            .get(id)
+            .map(|order| order.size_is_float)
+            .ok_or(BrokerError::InvalidIndex("unknown order ID"))
     }
 
     pub fn order_prices(
@@ -321,7 +331,7 @@ impl Broker {
         let p = self
             .orders
             .get(id)
-            .ok_or_else(|| BrokerError::InvalidIndex("unknown order ID"))?
+            .ok_or(BrokerError::InvalidIndex("unknown order ID"))?
             .prices;
         Ok((p.limit, p.stop, p.sl, p.tp))
     }
@@ -475,7 +485,7 @@ impl Broker {
             .pending
             .iter()
             .position(|&pending| pending == id)
-            .ok_or_else(|| BrokerError::InvalidValue("list.remove(x): x not in list"))?;
+            .ok_or(BrokerError::InvalidValue("list.remove(x): x not in list"))?;
         self.pending.remove(index);
         Ok(())
     }
@@ -505,6 +515,7 @@ impl Broker {
         let id = self.enqueue(
             Order {
                 size: -(self.trades[trade_id].size as f64),
+                size_is_float: true,
                 parent_trade: Some(trade_id),
                 prices,
             },
@@ -617,7 +628,7 @@ impl Broker {
     fn get_trade(&self, id: TradeId) -> Result<&Trade, BrokerError> {
         self.trades
             .get(id)
-            .ok_or_else(|| BrokerError::InvalidIndex("unknown trade ID"))
+            .ok_or(BrokerError::InvalidIndex("unknown trade ID"))
     }
 
     fn active_trades_iter(&self) -> impl Iterator<Item = &Trade> {
@@ -742,6 +753,7 @@ impl Broker {
         trade.size_is_float |= reduction_is_float;
         for order in [trade.sl, trade.tp].into_iter().flatten() {
             self.orders[order].size = -(remaining as f64);
+            self.orders[order].size_is_float = trade.size_is_float;
         }
         let closed = Trade {
             size: -reduction,
