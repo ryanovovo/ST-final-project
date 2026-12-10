@@ -1132,7 +1132,8 @@ class _RustOrder(Order):
 
     @property
     def size(self) -> float:
-        return float(self._broker._core.order(self._id)[0])
+        size = self._broker._core.order(self._id)[0]
+        return size if self._broker._core.order_size_is_float(self._id) else int(size)
 
     @property
     def limit(self):

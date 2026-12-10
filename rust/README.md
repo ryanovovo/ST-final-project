@@ -297,9 +297,9 @@ uv run --no-sync python -m backtesting.test.test_native_random --case 294
 NATIVE_RANDOM_CASES=1000 uv run --no-sync python -m unittest backtesting.test.test_native_random
 ```
 
-Order sizes are compared by value only: after an integer FIFO fill reduces a
-trade, Python's SL/TP orders take the trade's `int` size, while Rust returns a
-`float`.
+Order sizes are compared without coercion, including their `int` or `float`
+types. After an integer FIFO fill reduces a trade, both engines' SL/TP orders
+take the trade's `int` size.
 
 ## Rust checks in CI (#78)
 

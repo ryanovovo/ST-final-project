@@ -747,6 +747,90 @@ class TestNativePositionAccounting(unittest.TestCase):
         self.assertTrue(trades.SL.iloc[:2].isna().all())
         self.assertTrue(trades.TP.iloc[:2].isna().all())
 
+    def test_contingent_order_size_types_follow_resizing_but_not_replacement(self):
+        class Resize(NoOp):
+            side = 1
+            relative = False
+
+            def init(self):
+                self.snapshots = []
+                self.buy(size=10, sl=90, tp=110) if self.side > 0 else self.sell(
+                    size=10, sl=110, tp=90)
+
+            def snapshot(self, *orders):
+                self.snapshots.append(tuple((o.size, type(o.size)) for o in orders))
+
+            def next(self):
+                reverse = self.sell if self.side > 0 else self.buy
+                if len(self.data) == 2:
+                    self.old_sl, self.old_tp = self.orders
+                    self.snapshot(self.old_sl, self.old_tp)
+                    reverse(size=.04 if self.relative else 4)
+                elif len(self.data) == 3:
+                    self.snapshot(self.old_sl, self.old_tp)
+                    self.trades[0].sl = 88 if self.side > 0 else 112
+                    self.new_sl = self.orders[0]
+                    self.snapshot(self.old_sl, self.old_tp, self.new_sl)
+                    self.trades[0].close(.5)
+                    self.snapshot(self.orders[0])
+                elif len(self.data) == 4:
+                    self.snapshot(self.old_sl, self.old_tp, self.new_sl)
+                    reverse(size=1)
+                elif len(self.data) == 5:
+                    self.snapshot(self.old_tp, self.new_sl)
+
+        for side, relative in product((1, -1), (False, True)):
+            with self.subTest(side=side, relative=relative):
+                Resize.side, Resize.relative = side, relative
+                stats = self.compare_accounting(
+                    order_feed(FLAT_BAR, FLAT_BAR, FLAT_BAR, FLAT_BAR), Resize, cash=10_000)
+                remaining = 7 if relative else 6
+                size = -side * remaining
+                expected = [
+                    ((-side * 10., float), (-side * 10., float)),
+                    ((size, int), (size, int)),
+                    ((size, int), (size, int), (float(size), float)),
+                    ((-side * round(remaining * .5), float),),
+                    ((size, int), (-side * 3., float), (-side * 3., float)),
+                    ((-side * 2., float), (-side * 2., float)),
+                ]
+                self.assertEqual(stats['_strategy'].snapshots, expected)
+                oracle = Backtest(order_feed(FLAT_BAR, FLAT_BAR, FLAT_BAR, FLAT_BAR), Resize,
+                                  engine='python', finalize_trades=True, cash=10_000).run()
+                self.assertEqual(oracle['_strategy'].snapshots, expected)
+
+    def test_warning_callback_sees_contingent_order_size_types_after_fifo(self):
+        class ResizeBeforeWarning(NoOp):
+            instance = None
+            side = 1
+
+            def init(self):
+                type(self).instance = self
+                self.buy(size=10, sl=90, tp=110) if self.side > 0 else self.sell(
+                    size=10, sl=110, tp=90)
+
+            def next(self):
+                if len(self.data) == 2:
+                    self.saved = self.orders
+                    (self.sell if self.side > 0 else self.buy)(size=4)
+                    (self.buy if self.side > 0 else self.sell)(size=1000)
+
+        for side, engine in product((1, -1), ('python', 'rust')):
+            with self.subTest(side=side, engine=engine):
+                seen = []
+
+                def warning_handler(message, category, *args, **kwargs):
+                    strategy = ResizeBeforeWarning.instance
+                    seen.append(tuple((o.size, type(o.size)) for o in strategy.saved))
+                    strategy.saved[0].cancel()
+
+                with warnings.catch_warnings():
+                    warnings.simplefilter('always', UserWarning)
+                    warnings.showwarning = warning_handler
+                    Backtest(order_feed(FLAT_BAR, FLAT_BAR), ResizeBeforeWarning,
+                             engine=engine, finalize_trades=True, cash=10_000).run(side=side)
+                self.assertEqual(seen, [((-side * 6, int), (-side * 6, int))])
+
     def test_funding_warnings_preserve_observable_queue_until_delivery(self):
         class Rejection(NoOp):
             instance = None
