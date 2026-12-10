@@ -76,7 +76,7 @@ uv run --no-sync python -m backtesting.test.test_native_random --case 294
 
 上述 `ba7fc14`／`39de56e` 版本將 SL/TP 訂單的 `Order.size` 先轉成 float，只比較數值，以明確保留整數 FIFO 縮量後的 int/float 型別差異（[#91 重現紀錄](https://github.com/ryanovovo/ST-final-project/pull/91#issuecomment-7509949408)）。因此零不一致並非所有公開 scalar 型別已完全相同。`Strategy.equity` 的 Python／NumPy float 歸為同類，私有 `margin_available` 也只比數值；其餘離散欄位與數值容忍方式以該來源版本為準。這是該來源版本的比較口徑；#103 的合併與 master CI 執行不替代 #47 的完整範圍統計。
 
-整數 FIFO 縮量後的公開 `Order.size` 型別差異，由 [#104](https://github.com/ryanovovo/ST-final-project/pull/104) 的 `1e6bc6a` 修正來源處理。[12/10 同 head 隊友核准](https://github.com/ryanovovo/ST-final-project/pull/104#pullrequestreview-6274984712)記錄：與 master `0c6c7d1` 整合、移除 `float(o.size)` 後，本機嚴格型別比對 **3,000 組、0 不一致**，並以四處型別 metadata mutation 檢查固定回歸能偵測錯誤。此處引用的是指定 PR 來源的已驗證修正，不將舊版本的型別限制描述成修正後的行為，也不以該次本機驗證代替修正合併後的 master CI。
+整數 FIFO 縮量後的公開 `Order.size` 型別差異，由 [#104](https://github.com/ryanovovo/ST-final-project/pull/104) 的 `1e6bc6a` 修正來源處理。[12/10 同 head 隊友核准](https://github.com/ryanovovo/ST-final-project/pull/104#pullrequestreview-6274984712)記錄：與 master `0c6c7d1` 整合、移除 `float(o.size)` 後，本機嚴格型別比對 **3,000 組、0 不一致**，並以四處型別 metadata mutation 檢查固定回歸能偵測錯誤。後續提交 `ec2d0d9` 將上述 master 整合與移除 coercion 正式提交，固定生命週期案例也同時對 Python 與 Rust 斷言相同手寫預期值；fresh release 的 44 項 native/random、6 項 Rust 與嚴格型別 3,000 組（0 不一致）均通過。[最終提交 CI 48504228823](https://github.com/ryanovovo/ST-final-project/actions/runs/48504228823) 成功後，#104 於 2026-12-10 squash 合併為 [`8542057`](https://github.com/ryanovovo/ST-final-project/commit/8542057e686129b53246c6bed9bb053a56839a03)。這是型別修正與測試已合併的事實，不取代 #47 的完整範圍驗收。
 
 #74/#90/#91 的完整 Python regression 曾遇 forkserver socket 沙箱限制，個別執行另有 timing 門檻失敗；PR 已記錄允許 socket、停止平行編譯後的成功重跑。不能將它們寫成首次完整執行零失敗。
 
