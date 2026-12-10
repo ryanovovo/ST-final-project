@@ -3,6 +3,7 @@ import inspect
 import multiprocessing as mp
 import os
 import pickle
+import re
 import subprocess
 import sys
 import threading
@@ -996,6 +997,445 @@ class TestStrategy(TestCase):
         stats = self._Backtest(coroutine).run()
         self.assertEqual(stats['# Trades'], 1)
         self.assertEqual(stats._trades.ExitBar.iloc[0], len(SHORT_DATA) - 1)
+
+
+FLAT_BAR = (100, 101, 99, 100)
+
+
+def _bars(*rows):
+    """OHLC data with a daily index. The first `next()` call sees bars 0 and 1."""
+    return pd.DataFrame(rows, columns=['Open', 'High', 'Low', 'Close'], dtype=float,
+                        index=pd.date_range('2024-01-01', periods=len(rows)))
+
+
+def _run_script(data, script, **kwargs):
+    """Run `script[i](strategy)` in `next()` on bar `i`; results are kept in `strategy.seen[i]`."""
+    class Script(Strategy):
+        def init(self):
+            self.seen = {}
+
+        def next(self):
+            i = len(self.data) - 1
+            if i in script:
+                self.seen[i] = script[i](self)
+
+    return Backtest(data, Script, **kwargs).run()
+
+
+def _order_view(strategy):
+    return tuple((order.size, order.stop, order.limit, order.tag) for order in strategy.orders)
+
+
+class TestPartitionsAndBoundaries(TestCase):
+    """Equivalence classes (section 3) and boundary values (section 4) of doc/test-strategy.md.
+
+    The expected values are written out from the Python v0.6.6 order-processing rules, so each
+    test records the oracle behavior the native engine must reproduce (#77).
+    """
+
+    def assertEntries(self, stats, *expected):  # noqa: N802
+        trades = stats._trades
+        self.assertEqual(list(zip(trades.EntryBar, trades.EntryPrice)), list(expected))
+
+    def assertExits(self, stats, *expected):  # noqa: N802
+        trades = stats._trades
+        self.assertEqual(list(zip(trades.ExitBar, trades.ExitPrice)), list(expected))
+
+    # Section 3.1: order parameters
+
+    def test_limit_entry_fills_at_limit_or_better_open(self):
+        for name, order, bar, expected in (
+            ('long touch', dict(limit=98), (100, 101, 97, 99), 98),
+            ('long gap', dict(limit=98), (96, 97, 95, 96), 96),
+            ('short touch', dict(limit=102, short=True), (100, 103, 99, 101), 102),
+            ('short gap', dict(limit=102, short=True), (104, 105, 103, 104), 104),
+        ):
+            with self.subTest(name):
+                place = (lambda s, o=dict(order): (s.sell if o.pop('short', False) else s.buy)(size=1, **o))
+                stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, bar, FLAT_BAR), {1: place})
+                self.assertEntries(stats, (2, expected))
+
+    def test_limit_entry_stays_pending_until_touched(self):
+        stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, FLAT_BAR, (100, 101, 97, 99)), {
+            1: lambda s: s.buy(size=1, limit=98),
+            2: _order_view,
+        })
+        self.assertEqual(stats._strategy.seen[2], ((1, None, 98, None),))
+        self.assertEntries(stats, (3, 98))
+
+    def test_zero_prices_mean_unset(self):
+        # R14: `limit=0`, `stop=0`, `sl=0` and `tp=0` are falsy, so this is a plain market order
+        stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, (102, 103, 101, 102), FLAT_BAR), {
+            1: lambda s: (lambda o: (o.limit, o.stop, o.sl, o.tp))(
+                s.buy(size=1, limit=0, stop=0, sl=0, tp=0)),
+            2: lambda s: (s.trades[0].sl, s.trades[0].tp, s.orders),
+        })
+        self.assertEqual(stats._strategy.seen[1], (0, 0, 0, 0))
+        self.assertEqual(stats._strategy.seen[2], (None, None, ()))
+        self.assertEntries(stats, (2, 102))
+        self.assertTrue(stats._trades[['SL', 'TP']].isna().all(axis=None))
+
+    def test_invalid_size_raises(self):
+        for side in ('buy', 'sell'):
+            for size in (0, -1, -.5, 1.5):
+                with self.subTest(side=side, size=size), \
+                        self.assertRaisesRegex(AssertionError, 'size must be a positive fraction'):
+                    _run_script(SHORT_DATA, {1: lambda s, side=side, size=size: getattr(s, side)(size=size)})
+
+    def test_long_sl_tp_equal_to_reference_price_raises(self):
+        # B6 for long orders; short orders are in test_short_order_requires_tp_below_price_below_sl
+        for prices in (dict(sl=100), dict(tp=100), dict(sl=99, tp=100), dict(sl=100, tp=101)):
+            with self.subTest(**prices), self.assertRaisesRegex(ValueError, 'Long orders require'):
+                _run_script(_bars(*[FLAT_BAR] * 4), {1: lambda s, p=prices: s.buy(size=1, limit=100, **p)})
+        # Flat bars at 100: the SL and TP are just outside the fill bar, so there's no warning
+        stats = _run_script(_bars(*[(100,) * 4] * 4),
+                            {1: lambda s: s.buy(size=1, limit=100, sl=99.99, tp=100.01)})
+        self.assertEqual(stats._trades[['SL', 'TP']].values.tolist(), [[99.99, 100.01]])
+
+    def test_sl_tp_error_messages_show_the_reference_price(self):
+        # The reference price is the limit, else the stop, else the current close with spread
+        for place, message in (
+            (lambda s: s.buy(size=1, limit=99, sl=99), 'Long orders require: SL (99.0) < LIMIT (99.0) < TP (None)'),
+            (lambda s: s.buy(size=1, sl=100), 'Long orders require: SL (100.0) < LIMIT (100.0) < TP (None)'),
+            (lambda s: s.sell(size=1, limit=101, sl=101),
+             'Short orders require: TP (None) < LIMIT (101.0) < SL (101.0)'),
+            (lambda s: s.sell(size=1, tp=100), 'Short orders require: TP (100.0) < LIMIT (100.0) < SL (None)'),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(ValueError, f'^{re.escape(message)}$'):
+                _run_script(_bars(*[FLAT_BAR] * 4), {1: place})
+
+    def test_invalid_trade_sl_tp_raises(self):
+        # B19: 0 and infinity are outside 0 < price < inf
+        for attr in ('sl', 'tp'):
+            for price in (0, -1, np.inf):
+                with self.subTest(attr=attr, price=price), \
+                        self.assertRaisesRegex(AssertionError, 'Make sure 0 < price < inf'):
+                    _run_script(SHORT_DATA, {1: lambda s: s.buy(size=1),
+                                             2: lambda s, a=attr, p=price: setattr(s.trades[0], a, p)})
+
+    def test_contingent_and_close_orders_carry_the_trade_tag(self):
+        # R15: SL/TP orders and the order placed by Trade.close() keep the trade's tag
+        stats = _run_script(_bars(*[FLAT_BAR] * 5), {
+            1: lambda s: s.buy(size=2, sl=90, tp=120, tag='T'),
+            2: lambda s: (s.trades[0].close(.5), _order_view(s))[1],
+        })
+        self.assertEqual(stats._strategy.seen[2], ((-1, None, None, 'T'),   # Trade.close() goes first
+                                                   (-2, 90, None, 'T'),    # SL
+                                                   (-2, None, 120, 'T')))  # TP
+        self.assertEqual(stats._trades.Tag.tolist(), ['T', 'T'])
+
+    # Section 3.2: state when an order is processed
+
+    def test_sl_set_after_a_close_order_goes_in_front_of_it(self):
+        # SL orders are inserted at the very front of the queue, even ahead of a pending
+        # Trade.close() order, so a touched SL wins over the close at the open
+        stats = _run_script(_bars(*[FLAT_BAR] * 3, (100, 101, 94, 100), FLAT_BAR), {
+            1: lambda s: s.buy(size=1),
+            2: lambda s: (s.trades[0].close(), setattr(s.trades[0], 'sl', 95), _order_view(s))[2],
+        })
+        self.assertEqual(stats._strategy.seen[2], ((-1, 95, None, None), (-1, None, None, None)))
+        self.assertExits(stats, (3, 95))
+
+    def test_partial_close_shrinks_sl_tp_orders(self):
+        # R12: after closing half of a trade with SL/TP, both orders cover the remaining size
+        stats = _run_script(_bars(*[FLAT_BAR] * 4, (95, 96, 89, 90), FLAT_BAR), {
+            1: lambda s: s.buy(size=10, sl=90, tp=120),
+            2: lambda s: s.trades[0].close(.5),
+            3: lambda s: (s.trades[0].size, _order_view(s)),
+        })
+        self.assertEqual(stats._strategy.seen[3], (5, ((-5, 90, None, None), (-5, None, 120, None))))
+        self.assertEqual(stats._trades.Size.tolist(), [5, 5])
+        self.assertExits(stats, (3, 100), (4, 90))
+        # The closed copy is made without SL/TP orders, so only the remaining trade has an SL
+        self.assertEqual(stats._trades.SL.fillna(0).tolist(), [0, 90])
+
+    def test_other_orders_still_processed_after_one_is_skipped_or_canceled(self):
+        # An order that is canceled, not triggered, or rejected for margin must not stop the queue
+        cases = (
+            ('canceled', lambda s: s.buy(size=1, tag='x').cancel(), None),
+            ('limit not touched', lambda s: s.buy(size=1, limit=50, tag='x'), None),
+            ('stop not touched', lambda s: s.buy(size=1, stop=150, tag='x'), None),
+            ('relative size below one unit', lambda s: s.buy(size=1e-6, tag='x'),
+             'relative-sized order due to insufficient margin'),
+            ('insufficient margin', lambda s: s.buy(size=1000, tag='x'),
+             'canceled the order due to insufficient margin'),
+        )
+        for name, first, warning in cases:
+            with self.subTest(name):
+                script = {1: lambda s, first=first: (first(s), s.buy(size=1, tag='filled'))}
+                if warning:
+                    with self.assertWarnsRegex(UserWarning, warning):
+                        stats = _run_script(_bars(*[FLAT_BAR] * 4), script)
+                else:
+                    stats = _run_script(_bars(*[FLAT_BAR] * 4), script)
+                self.assertEqual(stats._trades.Tag.tolist(), ['filled'])
+                self.assertEntries(stats, (2, 100))
+
+    # Section 3.3: engine settings and data
+
+    def test_no_next_call_when_data_ends_before_start(self):
+        class S(Strategy):
+            calls = 0
+
+            def init(self):
+                self.sma = self.I(SMA, self.data.Close, 5)
+
+            def next(self):
+                type(self).calls += 1
+
+        for n_bars in (1, 5):
+            with self.subTest(n_bars=n_bars):
+                stats = Backtest(GOOG.iloc[:n_bars], S).run()
+                self.assertEqual(S.calls, 0)
+                self.assertEqual(stats['# Trades'], 0)
+                self.assertEqual(stats['Equity Final [$]'], 10_000)
+
+    # Section 4: boundary values
+
+    def test_b1_stop_triggers_when_high_or_low_equals_stop(self):
+        for name, place, bar, expected in (
+            ('long', lambda s: s.buy(size=1, stop=105), (100, 105, 99, 104), 105),
+            ('short', lambda s: s.sell(size=1, stop=95), (100, 101, 95, 96), 95),
+        ):
+            with self.subTest(name):
+                stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, bar, FLAT_BAR), {1: place})
+                self.assertEntries(stats, (2, expected))
+
+    def test_b2_limit_triggers_when_low_or_high_equals_limit(self):
+        for name, place, bar, expected in (
+            ('long', lambda s: s.buy(size=1, limit=95), (100, 101, 95, 96), 95),
+            ('short', lambda s: s.sell(size=1, limit=105), (100, 105, 99, 104), 105),
+        ):
+            with self.subTest(name):
+                stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, bar, FLAT_BAR), {1: place})
+                self.assertEntries(stats, (2, expected))
+
+    def test_b3_limit_equal_to_stop_waits_for_another_pass(self):
+        # Both prices are touched on bar 2. The limit counts as touched before the stop, so the
+        # first pass only clears the stop and leaves a plain limit order.
+        data = _bars(FLAT_BAR, FLAT_BAR, (100, 106, 104, 105), FLAT_BAR)
+        for name, extra, entry in (
+            # Without a rerun, the limit order is first processed again on bar 3
+            ('no rerun', lambda s: None, (3, 100)),
+            # A market order with an SL reruns the queue on bar 2. The plain limit order then
+            # fills at min(open, limit), the open of 100, below the bar's low of 104.
+            ('rerun', lambda s: s.buy(size=1, sl=90, tag='rerun'), (2, 100)),
+        ):
+            with self.subTest(name):
+                stats = _run_script(data, {
+                    1: lambda s, extra=extra: (s.buy(size=1, stop=105, limit=105, tag='stop-limit'), extra(s)),
+                    2: _order_view,
+                })
+                trades = stats._trades.set_index('Tag')
+                self.assertEqual(tuple(trades.loc['stop-limit', ['EntryBar', 'EntryPrice']]), entry)
+                if name == 'no rerun':
+                    self.assertEqual(stats._strategy.seen[2], ((1, None, 105, 'stop-limit'),))
+
+        stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, (100, 96, 94, 95), FLAT_BAR), {
+            1: lambda s: s.sell(size=1, stop=95, limit=95),
+            2: _order_view,
+        })
+        self.assertEqual(stats._strategy.seen[2], ((-1, None, 95, None),))
+        self.assertEntries(stats, (3, 100))
+
+    def test_b4_bracket_order_exits_at_sl_when_sl_and_tp_are_in_range(self):
+        # The SL order is queued in front of the TP order, so the pessimistic exit wins
+        for name, place, expected in (
+            ('long', lambda s: s.buy(size=1, sl=95, tp=105), 95),
+            ('short', lambda s: s.sell(size=1, sl=105, tp=95), 105),
+        ):
+            with self.subTest(name):
+                stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, (100, 106, 94, 100), FLAT_BAR), {1: place})
+                self.assertEntries(stats, (2, 100))
+                self.assertExits(stats, (2, expected))
+
+    def test_b5_stop_entry_rerun_when_tp_equals_high(self):
+        # Stop and TP move the same way, so a TP at the bar's high fills on the same bar
+        for name, place, bar, entry, exit in (
+            ('long', lambda s: s.buy(size=1, stop=103, tp=107), (100, 107, 99, 104), 103, 107),
+            ('short', lambda s: s.sell(size=1, stop=97, tp=93), (100, 101, 93, 96), 97, 93),
+        ):
+            with self.subTest(name), warnings.catch_warnings():
+                warnings.simplefilter('error', UserWarning)
+                stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, bar, FLAT_BAR), {1: place})
+                self.assertEntries(stats, (2, entry))
+                self.assertExits(stats, (2, exit))
+
+    def test_b5_stop_entry_with_sl_at_the_bar_edge_warns_and_waits(self):
+        # An SL at the bar's low (long) or high (short) makes the same-bar rerun ambiguous:
+        # warn and wait for bar 3
+        message = (
+            "(2024-01-03 00:00:00) A contingent SL/TP order would execute in the same bar its parent "
+            "stop/limit order was turned into a trade. Since we can't assert the precise intra-candle "
+            "price movement, the affected SL/TP order will instead be executed on the next (matching) "
+            "price/bar, making the result (of this trade) somewhat dubious. "
+            "See https://github.com/kernc/backtesting.py/issues/119")
+        for name, place, bars, entry, exit in (
+            ('long', lambda s: s.buy(size=1, stop=103, sl=99, tp=107),
+             [(100, 107, 99, 104), (104, 105, 98, 100)], 103, 99),
+            ('short', lambda s: s.sell(size=1, stop=97, sl=101, tp=93),
+             [(100, 101, 93, 96), (96, 102, 95, 100)], 97, 101),
+        ):
+            with self.subTest(name):
+                with self.assertWarns(UserWarning) as cm:
+                    stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, *bars, FLAT_BAR), {1: place})
+                self.assertEqual(str(cm.warning), message)
+                self.assertEntries(stats, (2, entry))
+                self.assertExits(stats, (3, exit))
+
+    def test_b5_limit_entry_warns_when_sl_or_tp_is_at_the_bar_edge(self):
+        # Either end of [low, high] counts as within the bar
+        for name, place, bar, entry in (
+            ('long, sl at low', lambda s: s.buy(size=1, limit=100, sl=95), (102, 104, 95, 101), 100),
+            ('long, tp at high', lambda s: s.buy(size=1, limit=100, tp=104), (102, 104, 95, 101), 100),
+            ('long, sl at high', lambda s: s.buy(size=1, limit=100, sl=96), (95, 96, 94, 95), 95),
+            ('short, tp at low', lambda s: s.sell(size=1, limit=100, tp=95), (99, 101, 95, 98), 100),
+        ):
+            with self.subTest(name):
+                with self.assertWarnsRegex(UserWarning, 'A contingent SL/TP order would execute'):
+                    stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, bar, FLAT_BAR), {1: place})
+                self.assertEntries(stats, (2, entry))
+                self.assertExits(stats, (3, 100))  # Closed by finalize_trades on the last bar
+
+        data = _bars(FLAT_BAR, FLAT_BAR, (102, 104, 95, 101), FLAT_BAR)
+
+        # Just outside the bar: no warning, and the trade stays open
+        for name, prices in (('sl below low', dict(sl=94.99)), ('tp above high', dict(tp=104.01))):
+            with self.subTest(name), warnings.catch_warnings():
+                warnings.simplefilter('error', UserWarning)
+                stats = _run_script(data, {1: lambda s, p=prices: s.buy(size=1, limit=100, **p)})
+                self.assertExits(stats, (3, 100))
+
+    def test_b8_relative_size_uses_floor_division(self):
+        # 10_000 * .0001 == 1.0 and 1.0 / .1 == 10.0, but 1.0 // .1 == 9.0:
+        # Python floors the exact quotient of the two doubles, which is just below 10
+        price = .1
+        stats = _run_script(_bars(*[(price,) * 4] * 4), {1: lambda s: s.buy(size=.0001)})
+        self.assertEqual(stats._trades.Size.tolist(), [9])
+
+    def test_b10_equity_exactly_zero_is_bankruptcy(self):
+        # margin=.5 doubles the position: 2 units at 100 on 100 cash. Equity is
+        # 100 + 2 * (close - 100), exactly 0 at a close of 50.
+        data = _bars(*[(100,) * 4] * 3, (100, 100, 50, 50), (100,) * 4)
+        stats = _run_script(data, {1: lambda s: s.buy(size=2)}, cash=100, margin=.5)
+        self.assertEqual(stats['Equity Final [$]'], 0)
+        self.assertExits(stats, (3, 50))
+        self.assertEqual(stats._equity_curve.Equity.tolist(), [100, 100, 100, 0, 0])
+
+        # At a close of 50.25, equity is .5: still positive, so the backtest goes on
+        data = _bars(*[(100,) * 4] * 3, (100, 100, 50.25, 50.25), (50.25,) * 4)
+        stats = _run_script(data, {1: lambda s: s.buy(size=2)}, cash=100, margin=.5)
+        self.assertEqual(stats._equity_curve.Equity.tolist(), [100, 100, 100, .5, .5])
+        self.assertExits(stats, (4, 50.25))
+
+    def test_b11_closing_half_of_two_units_closes_one(self):
+        # max(1, round(2 * .5)) == 1
+        stats = _run_script(_bars(*[FLAT_BAR] * 5), {
+            1: lambda s: s.buy(size=2),
+            2: lambda s: s.trades[0].close(.5),
+        })
+        self.assertEqual(stats._trades.Size.tolist(), [1, 1])
+        self.assertExits(stats, (3, 100), (4, 100))
+
+    def test_b12_portion_outside_zero_to_one_raises(self):
+        for close in (lambda s: s.trades[0].close(0), lambda s: s.trades[0].close(1.5),
+                      lambda s: s.position.close(0), lambda s: s.position.close(1.01)):
+            with self.subTest(), \
+                    self.assertRaisesRegex(AssertionError, '^portion must be a fraction between 0 and 1$'):
+                _run_script(SHORT_DATA, {1: lambda s: s.buy(size=1), 2: close})
+
+    def test_b13_cash_and_margin_bounds(self):
+        # The checks run when run() creates the broker, not in Backtest()
+        for kwargs, message in ((dict(cash=0), 'cash should be > 0'),
+                                (dict(cash=-1), 'cash should be > 0'),
+                                (dict(margin=0), 'margin should be between 0 and 1'),
+                                (dict(margin=1.01), 'margin should be between 0 and 1')):
+            with self.subTest(**kwargs):
+                with warnings.catch_warnings():
+                    # Backtest() also warns that prices are larger than a cash of 0 or less
+                    warnings.simplefilter('ignore', UserWarning)
+                    bt = Backtest(SHORT_DATA, SmaCross, **kwargs)
+                with self.assertRaisesRegex(AssertionError, message):
+                    bt.run()
+        for margin in (1, 1e-6):
+            with self.subTest(margin=margin):
+                stats = _run_script(_bars(*[FLAT_BAR] * 4), {1: lambda s: s.buy(size=1)}, margin=margin)
+                self.assertEntries(stats, (2, 100))
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)  # Prices are larger than the cash
+            stats = _run_script(_bars(*[FLAT_BAR] * 4), {}, cash=.5)
+        self.assertEqual(stats['Equity Final [$]'], .5)
+
+    def test_b14_first_next_call_follows_indicator_warmup(self):
+        # SMA(5) has 4 leading NaNs, so next() starts on bar 1 + 4 with two valid values
+        class S(Strategy):
+            def init(self):
+                self.sma = self.I(SMA, self.data.Close, 5)
+                self.first = None
+
+            def next(self):
+                if self.first is None:
+                    self.first = len(self.data) - 1, np.isnan(self.sma[-2])
+
+        stats = Backtest(SHORT_DATA, S).run()
+        self.assertEqual(stats._strategy.first, (5, False))
+
+    def test_b15_order_on_last_bar_fills_at_its_open_outside_trades(self):
+        # finalize_trades reruns the broker on the last bar, so a market order placed in the
+        # last next() call opens a trade at that bar's open. It isn't closed or counted.
+        data = _bars(FLAT_BAR, FLAT_BAR, (102, 103, 101, 102))
+        stats = _run_script(data, {2: lambda s: s.buy(size=1)})
+        self.assertEqual(stats['# Trades'], 0)
+        trade, = stats._strategy.trades
+        self.assertEqual((trade.entry_bar, trade.entry_price), (2, 102))
+
+    def test_b16_trade_on_close_stop_market_fills_from_previous_close(self):
+        # The fill is max(previous close, stop) for a long, even when the bar opens higher
+        gap_up, gap_down = (110, 112, 108, 111), (90, 92, 88, 89)
+        for name, place, previous, gap, expected in (
+            ('long, previous close below stop', lambda s: s.buy(size=1, stop=105), 100, gap_up, 105),
+            ('long, previous close above stop', lambda s: s.buy(size=1, stop=105), 107, gap_up, 107),
+            ('short, previous close above stop', lambda s: s.sell(size=1, stop=95), 100, gap_down, 95),
+        ):
+            with self.subTest(name):
+                data = _bars(FLAT_BAR, (100, 108, 99, previous), gap, FLAT_BAR)
+                stats = _run_script(data, {1: place}, trade_on_close=True)
+                self.assertEntries(stats, (2, expected))
+
+    def test_b17_stop_limit_after_a_gap(self):
+        for name, place, bars, entry, pending in (
+            # Passes the pessimistic check (limit beyond stop): fills at the stop, outside the bar
+            ('long passes', lambda s: s.buy(size=1, stop=105, limit=107),
+             [(110, 112, 106, 108)], (2, 105), None),
+            ('short passes', lambda s: s.sell(size=1, stop=95, limit=93),
+             [(90, 94, 88, 89)], (2, 95), None),
+            # Fails it: the stop is cleared and the limit waits; it fills at the next open
+            ('long fails', lambda s: s.buy(size=1, stop=105, limit=104),
+             [(110, 112, 103, 108), (103, 105, 101, 103)], (3, 103), (1, None, 104, None)),
+            # The limit isn't touched on the gap bar
+            ('long limit untouched', lambda s: s.buy(size=1, stop=105, limit=104),
+             [(110, 112, 108, 111), FLAT_BAR], (3, 100), (1, None, 104, None)),
+        ):
+            with self.subTest(name):
+                stats = _run_script(_bars(FLAT_BAR, FLAT_BAR, *bars, FLAT_BAR), {1: place, 2: _order_view})
+                self.assertEntries(stats, entry)
+                if pending:
+                    self.assertEqual(stats._strategy.seen[2], (pending,))
+
+    def test_b18_relative_commission_bounds(self):
+        relative = "commission should be between -10% (e.g. market-maker's rebates) and 10% (fees), is {}"
+        for commission, message in ((.1, relative.format(.1)), ((0, .1), relative.format(.1)),
+                                    (-.1001, relative.format(-.1001)),
+                                    ((-1, 0), 'Need fixed cash commission in $ >= 0')):
+            with self.subTest(commission=commission), \
+                    self.assertRaisesRegex(AssertionError, f'^{re.escape(message)}$'):
+                Backtest(SHORT_DATA, SmaCross, commission=commission).run()
+        for commission in (-.1, .0999, (0, -.1)):
+            with self.subTest(commission=commission):
+                stats = _run_script(_bars(*[FLAT_BAR] * 4), {1: lambda s: s.buy(size=1)},
+                                    commission=commission)
+                rate = commission if isinstance(commission, float) else commission[1]
+                self.assertAlmostEqual(stats['Commissions [$]'], 2 * 100 * rate)
 
 
 class TestOptimize(TestCase):
