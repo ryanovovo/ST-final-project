@@ -1,0 +1,4729 @@
+{
+ "commit": "0a260353e987c8a60a200478e425bf7a5b7f7d36",
+ "dirty": false,
+ "date": "2026-12-04T08:01:56+00:00",
+ "file": "src/broker.rs",
+ "regex": null,
+ "jobs": 4,
+ "cargo_mutants": "cargo-mutants 27.1.0",
+ "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+ "python": "3.12.14",
+ "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+ "differential_command": "-m pytest backtesting/test/test_differential.py -q -x -k rust --hypothesis-profile=ci -p no:cacheprovider",
+ "native_command": "-m unittest -f backtesting.test.test_native",
+ "baseline_seconds": {
+  "build": 4.261209262069315,
+  "differential": 1.2604099670425057,
+  "native": 1.5257900619180873
+ },
+ "baseline_skips": {
+  "differential": 0,
+  "native": 0
+ },
+ "elapsed_seconds": 468.32983633794356,
+ "counts": {
+  "caught_native": 537,
+  "unviable": 4,
+  "missed": 25,
+  "caught_differential": 20,
+  "timeout": 1
+ },
+ "results": [
+  {
+   "name": "src/broker.rs:56:5: replace set_price -> Option<f64> with None",
+   "function": "set_price",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:56:5: replace set_price -> Option<f64> with Some(0.0)",
+   "function": "set_price",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:56:5: replace set_price -> Option<f64> with Some(1.0)",
+   "function": "set_price",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:56:5: replace set_price -> Option<f64> with Some(-1.0)",
+   "function": "set_price",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:56:33: replace != with == in set_price",
+   "function": "set_price",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:61:9: replace Order::match_bar -> Option<Fill> with None",
+   "function": "Order::match_bar",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:61:9: replace Order::match_bar -> Option<Fill> with Some(Default::default())",
+   "function": "Order::match_bar",
+   "genre": "FnValue",
+   "outcome": "unviable",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace Order::match_bar -> Option<Fill> with Some(Default::default())\n@@ -53,65 +53,17 @@\n }\n \n fn set_price(price: Option<f64>) -> Option<f64> {\n     price.filter(|price| *price != 0.0)\n }\n \n impl Order {\n     fn match_bar(&mut self, bar: Bar) -> Option<Fill> {\n-        let long = self.size > 0;\n-        let stop = set_price(self.prices.stop);\n-        let limit = set_price(self.prices.limit);\n-        if let Some(stop) = stop {\n-            if !(if long {\n-                bar.high >= stop\n-            } else {\n-                bar.low <= stop\n-            }) {\n-                return None;\n-            }\n-            self.prices.stop = None;\n-        }\n-\n-        let (price, at_open) = if let Some(limit) = limit {\n-            let hit = if long {\n-                bar.low <= limit\n-            } else {\n-                bar.high >= limit\n-            };\n-            let before_stop = if long {\n-                limit <= stop.unwrap_or(f64::NEG_INFINITY)\n-            } else {\n-                limit >= stop.unwrap_or(f64::INFINITY)\n-            };\n-            if !hit || before_stop {\n-                return None;\n-            }\n-            let reference = stop.unwrap_or(bar.open);\n-            if (long && limit < reference) || (!long && limit > reference) {\n-                (limit, false)\n-            } else {\n-                (reference, stop.is_none())\n-            }\n-        } else if let Some(stop) = stop {\n-            if (long && stop > bar.open) || (!long && stop < bar.open) {\n-                (stop, false)\n-            } else {\n-                (bar.open, true)\n-            }\n-        } else {\n-            (bar.open, true)\n-        };\n-        Some(Fill {\n-            price,\n-            at_open,\n-            stop,\n-            limit,\n-        })\n+        Some(Default::default()) /* ~ changed by cargo-mutants ~ */\n     }\n }\n \n struct Trade {\n     size: i64,\n     order_id: OrderId,\n     entry_price: f64,\n     entry_bar: usize,\n"
+  },
+  {
+   "name": "src/broker.rs:61:30: replace > with == in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:61:30: replace > with < in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:61:30: replace > with >= in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace > with >= in Order::match_bar\n@@ -53,17 +53,17 @@\n }\n \n fn set_price(price: Option<f64>) -> Option<f64> {\n     price.filter(|price| *price != 0.0)\n }\n \n impl Order {\n     fn match_bar(&mut self, bar: Bar) -> Option<Fill> {\n-        let long = self.size > 0;\n+        let long = self.size >= /* ~ changed by cargo-mutants ~ */ 0;\n         let stop = set_price(self.prices.stop);\n         let limit = set_price(self.prices.limit);\n         if let Some(stop) = stop {\n             if !(if long {\n                 bar.high >= stop\n             } else {\n                 bar.low <= stop\n             }) {\n"
+  },
+  {
+   "name": "src/broker.rs:65:16: delete ! in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:66:26: replace >= with < in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:68:25: replace <= with > in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:77:25: replace <= with > in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:79:26: replace >= with < in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:82:23: replace <= with > in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:84:23: replace >= with < in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:86:21: replace || with && in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:86:16: delete ! in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:90:44: replace || with && in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:90:22: replace && with || in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:90:31: replace < with == in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:90:31: replace < with > in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:90:31: replace < with <= in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace < with <= in Order::match_bar\n@@ -82,17 +82,17 @@\n                 limit <= stop.unwrap_or(f64::NEG_INFINITY)\n             } else {\n                 limit >= stop.unwrap_or(f64::INFINITY)\n             };\n             if !hit || before_stop {\n                 return None;\n             }\n             let reference = stop.unwrap_or(bar.open);\n-            if (long && limit < reference) || (!long && limit > reference) {\n+            if (long && limit <= /* ~ changed by cargo-mutants ~ */ reference) || (!long && limit > reference) {\n                 (limit, false)\n             } else {\n                 (reference, stop.is_none())\n             }\n         } else if let Some(stop) = stop {\n             if (long && stop > bar.open) || (!long && stop < bar.open) {\n                 (stop, false)\n             } else {\n"
+  },
+  {
+   "name": "src/broker.rs:90:54: replace && with || in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:90:48: delete ! in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:90:63: replace > with == in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:90:63: replace > with < in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:90:63: replace > with >= in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace > with >= in Order::match_bar\n@@ -82,17 +82,17 @@\n                 limit <= stop.unwrap_or(f64::NEG_INFINITY)\n             } else {\n                 limit >= stop.unwrap_or(f64::INFINITY)\n             };\n             if !hit || before_stop {\n                 return None;\n             }\n             let reference = stop.unwrap_or(bar.open);\n-            if (long && limit < reference) || (!long && limit > reference) {\n+            if (long && limit < reference) || (!long && limit >= /* ~ changed by cargo-mutants ~ */ reference) {\n                 (limit, false)\n             } else {\n                 (reference, stop.is_none())\n             }\n         } else if let Some(stop) = stop {\n             if (long && stop > bar.open) || (!long && stop < bar.open) {\n                 (stop, false)\n             } else {\n"
+  },
+  {
+   "name": "src/broker.rs:96:42: replace || with && in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:96:22: replace && with || in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:96:30: replace > with == in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:96:30: replace > with < in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:96:30: replace > with >= in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace > with >= in Order::match_bar\n@@ -88,17 +88,17 @@\n             }\n             let reference = stop.unwrap_or(bar.open);\n             if (long && limit < reference) || (!long && limit > reference) {\n                 (limit, false)\n             } else {\n                 (reference, stop.is_none())\n             }\n         } else if let Some(stop) = stop {\n-            if (long && stop > bar.open) || (!long && stop < bar.open) {\n+            if (long && stop >= /* ~ changed by cargo-mutants ~ */ bar.open) || (!long && stop < bar.open) {\n                 (stop, false)\n             } else {\n                 (bar.open, true)\n             }\n         } else {\n             (bar.open, true)\n         };\n         Some(Fill {\n"
+  },
+  {
+   "name": "src/broker.rs:96:52: replace && with || in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:96:46: delete ! in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:96:60: replace < with == in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:96:60: replace < with > in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:96:60: replace < with <= in Order::match_bar",
+   "function": "Order::match_bar",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace < with <= in Order::match_bar\n@@ -88,17 +88,17 @@\n             }\n             let reference = stop.unwrap_or(bar.open);\n             if (long && limit < reference) || (!long && limit > reference) {\n                 (limit, false)\n             } else {\n                 (reference, stop.is_none())\n             }\n         } else if let Some(stop) = stop {\n-            if (long && stop > bar.open) || (!long && stop < bar.open) {\n+            if (long && stop > bar.open) || (!long && stop <= /* ~ changed by cargo-mutants ~ */ bar.open) {\n                 (stop, false)\n             } else {\n                 (bar.open, true)\n             }\n         } else {\n             (bar.open, true)\n         };\n         Some(Fill {\n"
+  },
+  {
+   "name": "src/broker.rs:126:9: replace Trade::gross_pl -> f64 with 0.0",
+   "function": "Trade::gross_pl",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:126:9: replace Trade::gross_pl -> f64 with 1.0",
+   "function": "Trade::gross_pl",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:126:9: replace Trade::gross_pl -> f64 with -1.0",
+   "function": "Trade::gross_pl",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:126:26: replace * with + in Trade::gross_pl",
+   "function": "Trade::gross_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:126:26: replace * with / in Trade::gross_pl",
+   "function": "Trade::gross_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:126:35: replace - with + in Trade::gross_pl",
+   "function": "Trade::gross_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:126:35: replace - with / in Trade::gross_pl",
+   "function": "Trade::gross_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:152:9: replace Broker::set_prices -> Result<(), BrokerError> with Ok(())",
+   "function": "Broker::set_prices",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:154:29: replace != with == in Broker::set_prices",
+   "function": "Broker::set_prices",
+   "genre": "BinaryOperator",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:183:9: replace Broker::submit_order -> Result<OrderId, BrokerError> with Ok(Default::default())",
+   "function": "Broker::submit_order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:183:22: replace || with && in Broker::submit_order",
+   "function": "Broker::submit_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace || with && in Broker::submit_order\n@@ -175,17 +175,17 @@\n     pub fn submit_order(\n         &mut self,\n         size: i64,\n         limit: Option<f64>,\n         stop: Option<f64>,\n         sl: Option<f64>,\n         tp: Option<f64>,\n     ) -> Result<OrderId, BrokerError> {\n-        if size == 0 || size.unsigned_abs() > (1 << 53) {\n+        if size == 0 && /* ~ changed by cargo-mutants ~ */ size.unsigned_abs() > (1 << 53) {\n             return Err(BrokerError::InvalidValue(\"invalid order size\"));\n         }\n         Ok(self.enqueue(\n             Order {\n                 size,\n                 parent_trade: None,\n                 prices: OrderPrices {\n                     limit,\n"
+  },
+  {
+   "name": "src/broker.rs:183:17: replace == with != in Broker::submit_order",
+   "function": "Broker::submit_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:183:45: replace > with == in Broker::submit_order",
+   "function": "Broker::submit_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace > with == in Broker::submit_order\n@@ -175,17 +175,17 @@\n     pub fn submit_order(\n         &mut self,\n         size: i64,\n         limit: Option<f64>,\n         stop: Option<f64>,\n         sl: Option<f64>,\n         tp: Option<f64>,\n     ) -> Result<OrderId, BrokerError> {\n-        if size == 0 || size.unsigned_abs() > (1 << 53) {\n+        if size == 0 || size.unsigned_abs() == /* ~ changed by cargo-mutants ~ */ (1 << 53) {\n             return Err(BrokerError::InvalidValue(\"invalid order size\"));\n         }\n         Ok(self.enqueue(\n             Order {\n                 size,\n                 parent_trade: None,\n                 prices: OrderPrices {\n                     limit,\n"
+  },
+  {
+   "name": "src/broker.rs:183:45: replace > with < in Broker::submit_order",
+   "function": "Broker::submit_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:183:45: replace > with >= in Broker::submit_order",
+   "function": "Broker::submit_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace > with >= in Broker::submit_order\n@@ -175,17 +175,17 @@\n     pub fn submit_order(\n         &mut self,\n         size: i64,\n         limit: Option<f64>,\n         stop: Option<f64>,\n         sl: Option<f64>,\n         tp: Option<f64>,\n     ) -> Result<OrderId, BrokerError> {\n-        if size == 0 || size.unsigned_abs() > (1 << 53) {\n+        if size == 0 || size.unsigned_abs() >= /* ~ changed by cargo-mutants ~ */ (1 << 53) {\n             return Err(BrokerError::InvalidValue(\"invalid order size\"));\n         }\n         Ok(self.enqueue(\n             Order {\n                 size,\n                 parent_trade: None,\n                 prices: OrderPrices {\n                     limit,\n"
+  },
+  {
+   "name": "src/broker.rs:183:50: replace << with >> in Broker::submit_order",
+   "function": "Broker::submit_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:202:9: replace Broker::submit_close -> Result<(), BrokerError> with Ok(())",
+   "function": "Broker::submit_close",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:202:20: delete - in Broker::submit_close",
+   "function": "Broker::submit_close",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:215:9: replace Broker::cancel -> Result<(), BrokerError> with Ok(())",
+   "function": "Broker::cancel",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:218:25: replace == with != in Broker::cancel",
+   "function": "Broker::cancel",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:220:32: replace == with != in Broker::cancel",
+   "function": "Broker::cancel",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:233:9: replace Broker::set_contingent -> Result<(), BrokerError> with Ok(())",
+   "function": "Broker::set_contingent",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:247:9: replace Broker::trade_contingent -> Result<(Option<OrderId>, Option<OrderId>), BrokerError> with Ok((None, None))",
+   "function": "Broker::trade_contingent",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:247:9: replace Broker::trade_contingent -> Result<(Option<OrderId>, Option<OrderId>), BrokerError> with Ok((None, Some(Default::default())))",
+   "function": "Broker::trade_contingent",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:247:9: replace Broker::trade_contingent -> Result<(Option<OrderId>, Option<OrderId>), BrokerError> with Ok((Some(Default::default()), None))",
+   "function": "Broker::trade_contingent",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:247:9: replace Broker::trade_contingent -> Result<(Option<OrderId>, Option<OrderId>), BrokerError> with Ok((Some(Default::default()), Some(Default::default())))",
+   "function": "Broker::trade_contingent",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:252:9: replace Broker::pending_orders -> Vec<OrderId> with vec![]",
+   "function": "Broker::pending_orders",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:252:9: replace Broker::pending_orders -> Vec<OrderId> with vec![Default::default()]",
+   "function": "Broker::pending_orders",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:256:9: replace Broker::active_trades -> Vec<TradeId> with vec![]",
+   "function": "Broker::active_trades",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:256:9: replace Broker::active_trades -> Vec<TradeId> with vec![Default::default()]",
+   "function": "Broker::active_trades",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:260:9: replace Broker::closed_trades -> Vec<TradeId> with vec![]",
+   "function": "Broker::closed_trades",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:260:9: replace Broker::closed_trades -> Vec<TradeId> with vec![Default::default()]",
+   "function": "Broker::closed_trades",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:264:9: replace Broker::order -> Result<(i64, Option<TradeId>), BrokerError> with Ok((0, None))",
+   "function": "Broker::order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:264:9: replace Broker::order -> Result<(i64, Option<TradeId>), BrokerError> with Ok((0, Some(Default::default())))",
+   "function": "Broker::order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:264:9: replace Broker::order -> Result<(i64, Option<TradeId>), BrokerError> with Ok((1, None))",
+   "function": "Broker::order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:264:9: replace Broker::order -> Result<(i64, Option<TradeId>), BrokerError> with Ok((1, Some(Default::default())))",
+   "function": "Broker::order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:264:9: replace Broker::order -> Result<(i64, Option<TradeId>), BrokerError> with Ok((-1, None))",
+   "function": "Broker::order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:264:9: replace Broker::order -> Result<(i64, Option<TradeId>), BrokerError> with Ok((-1, Some(Default::default())))",
+   "function": "Broker::order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, None, Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(0.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(1.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((None, Some(-1.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), None, Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(0.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(1.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(0.0), Some(-1.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), None, Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(0.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(1.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(1.0), Some(-1.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), None, Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(0.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(1.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), None, None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), None, Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), None, Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), None, Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(0.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(0.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(0.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(0.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(-1.0), None))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(-1.0), Some(0.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(-1.0), Some(1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:275:9: replace Broker::order_prices -> Result<(Option<f64>, Option<f64>, Option<f64>, Option<f64>), BrokerError> with Ok((Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0)))",
+   "function": "Broker::order_prices",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((0, 0.0, 0, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((0, 0.0, 1, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((0, 1.0, 0, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((0, 1.0, 1, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((0, -1.0, 0, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((0, -1.0, 1, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((1, 0.0, 0, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((1, 0.0, 1, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((1, 1.0, 0, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((1, 1.0, 1, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((1, -1.0, 0, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((1, -1.0, 1, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((-1, 0.0, 0, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((-1, 0.0, 1, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((-1, 1.0, 0, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((-1, 1.0, 1, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((-1, -1.0, 0, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:284:9: replace Broker::trade_source -> Result<(i64, f64, usize, OrderId), BrokerError> with Ok((-1, -1.0, 1, Default::default()))",
+   "function": "Broker::trade_source",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, None, 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, None, 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, None, 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, None, 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, None, -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, None, -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(0), 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(0), 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(0), 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(0), 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(0), -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(0), -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(1), 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(1), 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(1), 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(1), 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(1), -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((None, Some(1), -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), None, 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), None, 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), None, 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), None, 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), None, -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), None, -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(0), 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(0), 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(0), 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(0), 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(0), -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(0), -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(1), 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(1), 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(1), 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(1), 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(1), -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(0.0), Some(1), -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), None, 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), None, 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), None, 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), None, 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), None, -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), None, -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(0), 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(0), 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(0), 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(0), 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(0), -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(0), -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(1), 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(1), 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(1), 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(1), 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(1), -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(1.0), Some(1), -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), None, 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), None, 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), None, 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), None, 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), None, -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), None, -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(0), 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(0), 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(0), 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(0), 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(0), -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(0), -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(1), 0.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(1), 0.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(1), 1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(1), 1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(1), -1.0, true))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:297:9: replace Broker::trade_exit -> Result<(Option<f64>, Option<usize>, f64, bool), BrokerError> with Ok((Some(-1.0), Some(1), -1.0, false))",
+   "function": "Broker::trade_exit",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:307:9: replace Broker::trade_pl -> Result<f64, BrokerError> with Ok(0.0)",
+   "function": "Broker::trade_pl",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:307:9: replace Broker::trade_pl -> Result<f64, BrokerError> with Ok(1.0)",
+   "function": "Broker::trade_pl",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:307:9: replace Broker::trade_pl -> Result<f64, BrokerError> with Ok(-1.0)",
+   "function": "Broker::trade_pl",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:308:75: replace - with + in Broker::trade_pl",
+   "function": "Broker::trade_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:308:75: replace - with / in Broker::trade_pl",
+   "function": "Broker::trade_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:312:9: replace Broker::trade_return -> Result<f64, BrokerError> with Ok(0.0)",
+   "function": "Broker::trade_return",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:312:9: replace Broker::trade_return -> Result<f64, BrokerError> with Ok(1.0)",
+   "function": "Broker::trade_return",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:312:9: replace Broker::trade_return -> Result<f64, BrokerError> with Ok(-1.0)",
+   "function": "Broker::trade_return",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:316:13: replace - with + in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:316:13: replace - with / in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:315:22: replace * with + in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:315:22: replace * with / in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:315:51: replace - with + in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:315:51: replace - with / in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:315:31: replace / with % in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:315:31: replace / with * in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:316:33: replace / with % in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:316:33: replace / with * in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:316:69: replace * with + in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:316:69: replace * with / in Broker::trade_return",
+   "function": "Broker::trade_return",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:320:9: replace Broker::trade_value -> Result<f64, BrokerError> with Ok(0.0)",
+   "function": "Broker::trade_value",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:320:9: replace Broker::trade_value -> Result<f64, BrokerError> with Ok(1.0)",
+   "function": "Broker::trade_value",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:320:9: replace Broker::trade_value -> Result<f64, BrokerError> with Ok(-1.0)",
+   "function": "Broker::trade_value",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:321:45: replace * with + in Broker::trade_value",
+   "function": "Broker::trade_value",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:321:45: replace * with / in Broker::trade_value",
+   "function": "Broker::trade_value",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:325:9: replace Broker::position_size -> i128 with 0",
+   "function": "Broker::position_size",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:325:9: replace Broker::position_size -> i128 with 1",
+   "function": "Broker::position_size",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:325:9: replace Broker::position_size -> i128 with -1",
+   "function": "Broker::position_size",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:331:9: replace Broker::position_initial_value -> f64 with 0.0",
+   "function": "Broker::position_initial_value",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:331:9: replace Broker::position_initial_value -> f64 with 1.0",
+   "function": "Broker::position_initial_value",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:331:9: replace Broker::position_initial_value -> f64 with -1.0",
+   "function": "Broker::position_initial_value",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:332:19: replace + with - in Broker::position_initial_value",
+   "function": "Broker::position_initial_value",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:332:19: replace + with * in Broker::position_initial_value",
+   "function": "Broker::position_initial_value",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:332:54: replace * with + in Broker::position_initial_value",
+   "function": "Broker::position_initial_value",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:332:54: replace * with / in Broker::position_initial_value",
+   "function": "Broker::position_initial_value",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:337:9: replace Broker::position_pl -> f64 with 0.0",
+   "function": "Broker::position_pl",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:337:9: replace Broker::position_pl -> f64 with 1.0",
+   "function": "Broker::position_pl",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:337:9: replace Broker::position_pl -> f64 with -1.0",
+   "function": "Broker::position_pl",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:338:19: replace + with - in Broker::position_pl",
+   "function": "Broker::position_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:338:19: replace + with * in Broker::position_pl",
+   "function": "Broker::position_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:338:39: replace * with + in Broker::position_pl",
+   "function": "Broker::position_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:338:39: replace * with / in Broker::position_pl",
+   "function": "Broker::position_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:340:45: replace - with + in Broker::position_pl",
+   "function": "Broker::position_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:340:45: replace - with / in Broker::position_pl",
+   "function": "Broker::position_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:340:15: replace * with + in Broker::position_pl",
+   "function": "Broker::position_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:340:15: replace * with / in Broker::position_pl",
+   "function": "Broker::position_pl",
+   "genre": "BinaryOperator",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:344:9: replace Broker::equity -> f64 with 0.0",
+   "function": "Broker::equity",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:344:9: replace Broker::equity -> f64 with 1.0",
+   "function": "Broker::equity",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:344:9: replace Broker::equity -> f64 with -1.0",
+   "function": "Broker::equity",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:344:19: replace + with - in Broker::equity",
+   "function": "Broker::equity",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:344:19: replace + with * in Broker::equity",
+   "function": "Broker::equity",
+   "genre": "BinaryOperator",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:348:9: replace Broker::begin_step -> Result<Step, BrokerError> with Ok(Default::default())",
+   "function": "Broker::begin_step",
+   "genre": "FnValue",
+   "outcome": "unviable",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace Broker::begin_step -> Result<Step, BrokerError> with Ok(Default::default())\n@@ -340,33 +340,17 @@\n         close * self.position_size() as f64 - entry_value\n     }\n \n     pub fn equity(&self, close: f64) -> f64 {\n         self.cash + self.position_pl(close)\n     }\n \n     pub fn begin_step(&self, index: usize) -> Result<Step, BrokerError> {\n-        let bar = *self\n-            .bars\n-            .get(index)\n-            .ok_or(BrokerError::InvalidIndex(\"broker bar index out of range\"))?;\n-        if (bar.open <= 0.0 || bar.close <= 0.0)\n-            && (!self.pending.is_empty() || !self.active.is_empty())\n-        {\n-            return Err(BrokerError::Unsupported(\n-                \"Rust broker requires positive prices for market trading\",\n-            ));\n-        }\n-        Ok(Step {\n-            bar,\n-            index,\n-            orders: self.pending_orders().into_iter(),\n-            reprocess: false,\n-        })\n+        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */\n     }\n \n     /// Process orders until the bar is complete or a warning must be delivered.\n     pub fn advance(&mut self, step: &mut Step) -> Result<Option<OrderId>, BrokerError> {\n         loop {\n             for id in step.orders.by_ref() {\n                 if self.process_order(id, step.bar, step.index, &mut step.reprocess)? {\n                     return Ok(Some(id));\n"
+  },
+  {
+   "name": "src/broker.rs:353:13: replace && with || in Broker::begin_step",
+   "function": "Broker::begin_step",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:352:29: replace || with && in Broker::begin_step",
+   "function": "Broker::begin_step",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:352:22: replace <= with > in Broker::begin_step",
+   "function": "Broker::begin_step",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:352:42: replace <= with > in Broker::begin_step",
+   "function": "Broker::begin_step",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:353:42: replace || with && in Broker::begin_step",
+   "function": "Broker::begin_step",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:353:17: delete ! in Broker::begin_step",
+   "function": "Broker::begin_step",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:353:45: delete ! in Broker::begin_step",
+   "function": "Broker::begin_step",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:369:9: replace Broker::advance -> Result<Option<OrderId>, BrokerError> with Ok(None)",
+   "function": "Broker::advance",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:369:9: replace Broker::advance -> Result<Option<OrderId>, BrokerError> with Ok(Some(Default::default()))",
+   "function": "Broker::advance",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:375:16: delete ! in Broker::advance",
+   "function": "Broker::advance",
+   "genre": "UnaryOperator",
+   "outcome": "timeout",
+   "detail": "differential",
+   "diff": "--- src/broker.rs\n+++ delete ! in Broker::advance\n@@ -367,17 +367,17 @@\n     /// Process orders until the bar is complete or a warning must be delivered.\n     pub fn advance(&mut self, step: &mut Step) -> Result<Option<OrderId>, BrokerError> {\n         loop {\n             for id in step.orders.by_ref() {\n                 if self.process_order(id, step.bar, step.index, &mut step.reprocess)? {\n                     return Ok(Some(id));\n                 }\n             }\n-            if !step.reprocess {\n+            if  /* ~ changed by cargo-mutants ~ */step.reprocess {\n                 break;\n             }\n             step.orders = self.pending_orders().into_iter();\n             step.reprocess = false;\n         }\n         let equity = self.equity(step.bar.close);\n         if equity <= 0.0 {\n             return Err(BrokerError::Unsupported(\n"
+  },
+  {
+   "name": "src/broker.rs:382:19: replace <= with > in Broker::advance",
+   "function": "Broker::advance",
+   "genre": "BinaryOperator",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:393:9: replace Broker::finish_warned_order -> Result<(), BrokerError> with Ok(())",
+   "function": "Broker::finish_warned_order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:399:9: replace Broker::enqueue -> OrderId with Default::default()",
+   "function": "Broker::enqueue",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:410:9: replace Broker::remove_pending -> Result<(), BrokerError> with Ok(())",
+   "function": "Broker::remove_pending",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:413:42: replace == with != in Broker::remove_pending",
+   "function": "Broker::remove_pending",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:425:9: replace Broker::add_contingent -> Result<(), BrokerError> with Ok(())",
+   "function": "Broker::add_contingent",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:425:12: delete ! in Broker::add_contingent",
+   "function": "Broker::add_contingent",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:425:26: replace && with || in Broker::add_contingent",
+   "function": "Broker::add_contingent",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace && with || in Broker::add_contingent\n@@ -417,17 +417,17 @@\n     }\n \n     fn add_contingent(\n         &mut self,\n         trade_id: TradeId,\n         is_stop: bool,\n         price: f64,\n     ) -> Result<(), BrokerError> {\n-        if !(0.0 < price && price.is_finite()) {\n+        if !(0.0 < price || /* ~ changed by cargo-mutants ~ */ price.is_finite()) {\n             return Err(BrokerError::Assertion(format!(\n                 \"Make sure 0 < price < inf! price: {price}\"\n             )));\n         }\n         let prices = if is_stop {\n             OrderPrices {\n                 stop: Some(price),\n                 ..OrderPrices::default()\n"
+  },
+  {
+   "name": "src/broker.rs:425:18: replace < with == in Broker::add_contingent",
+   "function": "Broker::add_contingent",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:425:18: replace < with > in Broker::add_contingent",
+   "function": "Broker::add_contingent",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:425:18: replace < with <= in Broker::add_contingent",
+   "function": "Broker::add_contingent",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace < with <= in Broker::add_contingent\n@@ -417,17 +417,17 @@\n     }\n \n     fn add_contingent(\n         &mut self,\n         trade_id: TradeId,\n         is_stop: bool,\n         price: f64,\n     ) -> Result<(), BrokerError> {\n-        if !(0.0 < price && price.is_finite()) {\n+        if !(0.0 <= /* ~ changed by cargo-mutants ~ */ price && price.is_finite()) {\n             return Err(BrokerError::Assertion(format!(\n                 \"Make sure 0 < price < inf! price: {price}\"\n             )));\n         }\n         let prices = if is_stop {\n             OrderPrices {\n                 stop: Some(price),\n                 ..OrderPrices::default()\n"
+  },
+  {
+   "name": "src/broker.rs:432:17: delete field stop from struct OrderPrices expression in Broker::add_contingent",
+   "function": "Broker::add_contingent",
+   "genre": "StructField",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:437:17: delete field limit from struct OrderPrices expression in Broker::add_contingent",
+   "function": "Broker::add_contingent",
+   "genre": "StructField",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:443:23: delete - in Broker::add_contingent",
+   "function": "Broker::add_contingent",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:464:9: replace Broker::process_order -> Result<bool, BrokerError> with Ok(true)",
+   "function": "Broker::process_order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:464:9: replace Broker::process_order -> Result<bool, BrokerError> with Ok(false)",
+   "function": "Broker::process_order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:464:12: delete ! in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:473:41: replace == with != in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:474:43: replace || with && in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:474:55: replace == with != in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:484:16: delete ! in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "UnaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:493:29: replace || with && in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:494:55: replace > with == in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:494:55: replace > with < in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:494:55: replace > with >= in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace > with >= in Broker::process_order\n@@ -486,17 +486,17 @@\n             }\n             return Ok(false);\n         }\n \n         if self.fill_order(id, fill.price, bar.close, index, fill.at_open)? {\n             let sl = set_price(order.prices.sl);\n             let tp = set_price(order.prices.tp);\n             if sl.is_some() || tp.is_some() {\n-                let directional_touch = if order.size > 0 {\n+                let directional_touch = if order.size >= /* ~ changed by cargo-mutants ~ */ 0 {\n                     tp.is_some_and(|tp| tp <= bar.high) && sl.unwrap_or(f64::NEG_INFINITY) < bar.low\n                 } else {\n                     tp.is_some_and(|tp| tp >= bar.low) && sl.unwrap_or(f64::INFINITY) > bar.high\n                 };\n                 if fill.limit.is_none() && (fill.stop.is_none() || directional_touch) {\n                     *reprocess = true;\n                 } else if [sl, tp]\n                     .into_iter()\n"
+  },
+  {
+   "name": "src/broker.rs:495:57: replace && with || in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace && with || in Broker::process_order\n@@ -487,17 +487,17 @@\n             return Ok(false);\n         }\n \n         if self.fill_order(id, fill.price, bar.close, index, fill.at_open)? {\n             let sl = set_price(order.prices.sl);\n             let tp = set_price(order.prices.tp);\n             if sl.is_some() || tp.is_some() {\n                 let directional_touch = if order.size > 0 {\n-                    tp.is_some_and(|tp| tp <= bar.high) && sl.unwrap_or(f64::NEG_INFINITY) < bar.low\n+                    tp.is_some_and(|tp| tp <= bar.high) || /* ~ changed by cargo-mutants ~ */ sl.unwrap_or(f64::NEG_INFINITY) < bar.low\n                 } else {\n                     tp.is_some_and(|tp| tp >= bar.low) && sl.unwrap_or(f64::INFINITY) > bar.high\n                 };\n                 if fill.limit.is_none() && (fill.stop.is_none() || directional_touch) {\n                     *reprocess = true;\n                 } else if [sl, tp]\n                     .into_iter()\n                     .flatten()\n"
+  },
+  {
+   "name": "src/broker.rs:495:44: replace <= with > in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:495:92: replace < with == in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:495:92: replace < with > in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:495:92: replace < with <= in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace < with <= in Broker::process_order\n@@ -487,17 +487,17 @@\n             return Ok(false);\n         }\n \n         if self.fill_order(id, fill.price, bar.close, index, fill.at_open)? {\n             let sl = set_price(order.prices.sl);\n             let tp = set_price(order.prices.tp);\n             if sl.is_some() || tp.is_some() {\n                 let directional_touch = if order.size > 0 {\n-                    tp.is_some_and(|tp| tp <= bar.high) && sl.unwrap_or(f64::NEG_INFINITY) < bar.low\n+                    tp.is_some_and(|tp| tp <= bar.high) && sl.unwrap_or(f64::NEG_INFINITY) <= /* ~ changed by cargo-mutants ~ */ bar.low\n                 } else {\n                     tp.is_some_and(|tp| tp >= bar.low) && sl.unwrap_or(f64::INFINITY) > bar.high\n                 };\n                 if fill.limit.is_none() && (fill.stop.is_none() || directional_touch) {\n                     *reprocess = true;\n                 } else if [sl, tp]\n                     .into_iter()\n                     .flatten()\n"
+  },
+  {
+   "name": "src/broker.rs:497:56: replace && with || in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace && with || in Broker::process_order\n@@ -489,17 +489,17 @@\n \n         if self.fill_order(id, fill.price, bar.close, index, fill.at_open)? {\n             let sl = set_price(order.prices.sl);\n             let tp = set_price(order.prices.tp);\n             if sl.is_some() || tp.is_some() {\n                 let directional_touch = if order.size > 0 {\n                     tp.is_some_and(|tp| tp <= bar.high) && sl.unwrap_or(f64::NEG_INFINITY) < bar.low\n                 } else {\n-                    tp.is_some_and(|tp| tp >= bar.low) && sl.unwrap_or(f64::INFINITY) > bar.high\n+                    tp.is_some_and(|tp| tp >= bar.low) || /* ~ changed by cargo-mutants ~ */ sl.unwrap_or(f64::INFINITY) > bar.high\n                 };\n                 if fill.limit.is_none() && (fill.stop.is_none() || directional_touch) {\n                     *reprocess = true;\n                 } else if [sl, tp]\n                     .into_iter()\n                     .flatten()\n                     .any(|p| bar.low <= p && p <= bar.high)\n                 {\n"
+  },
+  {
+   "name": "src/broker.rs:497:44: replace >= with < in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:497:87: replace > with == in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:497:87: replace > with < in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:497:87: replace > with >= in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace > with >= in Broker::process_order\n@@ -489,17 +489,17 @@\n \n         if self.fill_order(id, fill.price, bar.close, index, fill.at_open)? {\n             let sl = set_price(order.prices.sl);\n             let tp = set_price(order.prices.tp);\n             if sl.is_some() || tp.is_some() {\n                 let directional_touch = if order.size > 0 {\n                     tp.is_some_and(|tp| tp <= bar.high) && sl.unwrap_or(f64::NEG_INFINITY) < bar.low\n                 } else {\n-                    tp.is_some_and(|tp| tp >= bar.low) && sl.unwrap_or(f64::INFINITY) > bar.high\n+                    tp.is_some_and(|tp| tp >= bar.low) && sl.unwrap_or(f64::INFINITY) >= /* ~ changed by cargo-mutants ~ */ bar.high\n                 };\n                 if fill.limit.is_none() && (fill.stop.is_none() || directional_touch) {\n                     *reprocess = true;\n                 } else if [sl, tp]\n                     .into_iter()\n                     .flatten()\n                     .any(|p| bar.low <= p && p <= bar.high)\n                 {\n"
+  },
+  {
+   "name": "src/broker.rs:499:41: replace && with || in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:499:65: replace || with && in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:504:43: replace && with || in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace && with || in Broker::process_order\n@@ -496,17 +496,17 @@\n                 } else {\n                     tp.is_some_and(|tp| tp >= bar.low) && sl.unwrap_or(f64::INFINITY) > bar.high\n                 };\n                 if fill.limit.is_none() && (fill.stop.is_none() || directional_touch) {\n                     *reprocess = true;\n                 } else if [sl, tp]\n                     .into_iter()\n                     .flatten()\n-                    .any(|p| bar.low <= p && p <= bar.high)\n+                    .any(|p| bar.low <= p || /* ~ changed by cargo-mutants ~ */ p <= bar.high)\n                 {\n                     // The Python warning precedes removal of the parent order.\n                     return Ok(true);\n                 }\n             }\n         }\n         self.remove_pending(id)?;\n         Ok(false)\n"
+  },
+  {
+   "name": "src/broker.rs:504:38: replace <= with > in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:504:48: replace <= with > in Broker::process_order",
+   "function": "Broker::process_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:516:9: replace Broker::get_trade -> Result<&Trade, BrokerError> with Ok(Box::leak(Box::new(Default::default())))",
+   "function": "Broker::get_trade",
+   "genre": "FnValue",
+   "outcome": "unviable",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace Broker::get_trade -> Result<&Trade, BrokerError> with Ok(Box::leak(Box::new(Default::default())))\n@@ -508,19 +508,17 @@\n                 }\n             }\n         }\n         self.remove_pending(id)?;\n         Ok(false)\n     }\n \n     fn get_trade(&self, id: TradeId) -> Result<&Trade, BrokerError> {\n-        self.trades\n-            .get(id)\n-            .ok_or_else(|| BrokerError::InvalidIndex(\"unknown trade ID\"))\n+        Ok(Box::leak(Box::new(Default::default()))) /* ~ changed by cargo-mutants ~ */\n     }\n \n     fn active_trades_iter(&self) -> impl Iterator<Item = &Trade> {\n         self.active.iter().map(|&id| &self.trades[id])\n     }\n \n     fn commission(&self, size: i64, price: f64) -> f64 {\n         self.fixed_commission + size.unsigned_abs() as f64 * price * self.relative_commission\n"
+  },
+  {
+   "name": "src/broker.rs:522:9: replace Broker::active_trades_iter -> impl Iterator<Item =&Trade> with ::std::iter::empty()",
+   "function": "Broker::active_trades_iter",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:522:9: replace Broker::active_trades_iter -> impl Iterator<Item =&Trade> with ::std::iter::once(Box::leak(Box::new(Default::default())))",
+   "function": "Broker::active_trades_iter",
+   "genre": "FnValue",
+   "outcome": "unviable",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace Broker::active_trades_iter -> impl Iterator<Item =&Trade> with ::std::iter::once(Box::leak(Box::new(Default::default())))\n@@ -514,17 +514,17 @@\n \n     fn get_trade(&self, id: TradeId) -> Result<&Trade, BrokerError> {\n         self.trades\n             .get(id)\n             .ok_or_else(|| BrokerError::InvalidIndex(\"unknown trade ID\"))\n     }\n \n     fn active_trades_iter(&self) -> impl Iterator<Item = &Trade> {\n-        self.active.iter().map(|&id| &self.trades[id])\n+        ::std::iter::once(Box::leak(Box::new(Default::default()))) /* ~ changed by cargo-mutants ~ */\n     }\n \n     fn commission(&self, size: i64, price: f64) -> f64 {\n         self.fixed_commission + size.unsigned_abs() as f64 * price * self.relative_commission\n     }\n \n     fn fill_order(\n         &mut self,\n"
+  },
+  {
+   "name": "src/broker.rs:526:9: replace Broker::commission -> f64 with 0.0",
+   "function": "Broker::commission",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:526:9: replace Broker::commission -> f64 with 1.0",
+   "function": "Broker::commission",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:526:9: replace Broker::commission -> f64 with -1.0",
+   "function": "Broker::commission",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:526:31: replace + with - in Broker::commission",
+   "function": "Broker::commission",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:526:31: replace + with * in Broker::commission",
+   "function": "Broker::commission",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:526:68: replace * with + in Broker::commission",
+   "function": "Broker::commission",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:526:68: replace * with / in Broker::commission",
+   "function": "Broker::commission",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:526:60: replace * with + in Broker::commission",
+   "function": "Broker::commission",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:526:60: replace * with / in Broker::commission",
+   "function": "Broker::commission",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:537:9: replace Broker::fill_order -> Result<bool, BrokerError> with Ok(true)",
+   "function": "Broker::fill_order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:537:9: replace Broker::fill_order -> Result<bool, BrokerError> with Ok(false)",
+   "function": "Broker::fill_order",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:538:30: replace * with + in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:538:30: replace * with / in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:538:37: replace + with - in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:538:37: replace + with * in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:539:34: replace + with - in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace + with - in Broker::fill_order\n@@ -531,17 +531,17 @@\n         id: OrderId,\n         price: f64,\n         close: f64,\n         bar: usize,\n         at_open: bool,\n     ) -> Result<bool, BrokerError> {\n         let size = self.orders[id].size;\n         let adjusted = price * (1.0 + self.spread.copysign(size as f64));\n-        let unit_cost = adjusted + self.commission(size, price) / size.unsigned_abs() as f64;\n+        let unit_cost = adjusted - /* ~ changed by cargo-mutants ~ */ self.commission(size, price) / size.unsigned_abs() as f64;\n \n         // All active trades point in one direction. Identify whole trades to offset before\n         // changing the account, so an order requiring a partial close fails without fills.\n         let mut remaining = size;\n         let mut offset_count = 0;\n         for trade in self.active_trades_iter() {\n             if remaining == 0 || remaining.signum() == trade.size.signum() {\n                 break;\n"
+  },
+  {
+   "name": "src/broker.rs:539:34: replace + with * in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:539:65: replace / with % in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace / with % in Broker::fill_order\n@@ -531,17 +531,17 @@\n         id: OrderId,\n         price: f64,\n         close: f64,\n         bar: usize,\n         at_open: bool,\n     ) -> Result<bool, BrokerError> {\n         let size = self.orders[id].size;\n         let adjusted = price * (1.0 + self.spread.copysign(size as f64));\n-        let unit_cost = adjusted + self.commission(size, price) / size.unsigned_abs() as f64;\n+        let unit_cost = adjusted + self.commission(size, price) % /* ~ changed by cargo-mutants ~ */ size.unsigned_abs() as f64;\n \n         // All active trades point in one direction. Identify whole trades to offset before\n         // changing the account, so an order requiring a partial close fails without fills.\n         let mut remaining = size;\n         let mut offset_count = 0;\n         for trade in self.active_trades_iter() {\n             if remaining == 0 || remaining.signum() == trade.size.signum() {\n                 break;\n"
+  },
+  {
+   "name": "src/broker.rs:539:65: replace / with * in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:546:31: replace || with && in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:546:26: replace == with != in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:546:53: replace == with != in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:549:41: replace < with == in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:549:41: replace < with > in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:549:41: replace < with <= in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:554:23: replace += with -= in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:554:23: replace += with *= in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:555:26: replace += with -= in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:555:26: replace += with *= in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:562:22: replace != with == in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:565:23: replace + with - in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace + with - in Broker::fill_order\n@@ -557,17 +557,17 @@\n \n         for _ in 0..offset_count {\n             self.close_trade(self.active[0], price, bar, at_open)?;\n         }\n \n         if remaining != 0 {\n             // The first batch only supports margin=1 and orders that pass its funding check.\n             let margin_used = self.active_trades_iter().fold(0.0, |total, trade| {\n-                total + trade.size.unsigned_abs() as f64 * close\n+                total - /* ~ changed by cargo-mutants ~ */ trade.size.unsigned_abs() as f64 * close\n             });\n             let margin_available = (self.equity(close) - margin_used).max(0.0);\n             if remaining.unsigned_abs() as f64 * unit_cost > margin_available {\n                 return Err(BrokerError::Unsupported(\n                     \"Rust broker does not support insufficient margin\",\n                 ));\n             }\n \n"
+  },
+  {
+   "name": "src/broker.rs:565:23: replace + with * in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace + with * in Broker::fill_order\n@@ -557,17 +557,17 @@\n \n         for _ in 0..offset_count {\n             self.close_trade(self.active[0], price, bar, at_open)?;\n         }\n \n         if remaining != 0 {\n             // The first batch only supports margin=1 and orders that pass its funding check.\n             let margin_used = self.active_trades_iter().fold(0.0, |total, trade| {\n-                total + trade.size.unsigned_abs() as f64 * close\n+                total * /* ~ changed by cargo-mutants ~ */ trade.size.unsigned_abs() as f64 * close\n             });\n             let margin_available = (self.equity(close) - margin_used).max(0.0);\n             if remaining.unsigned_abs() as f64 * unit_cost > margin_available {\n                 return Err(BrokerError::Unsupported(\n                     \"Rust broker does not support insufficient margin\",\n                 ));\n             }\n \n"
+  },
+  {
+   "name": "src/broker.rs:565:58: replace * with + in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace * with + in Broker::fill_order\n@@ -557,17 +557,17 @@\n \n         for _ in 0..offset_count {\n             self.close_trade(self.active[0], price, bar, at_open)?;\n         }\n \n         if remaining != 0 {\n             // The first batch only supports margin=1 and orders that pass its funding check.\n             let margin_used = self.active_trades_iter().fold(0.0, |total, trade| {\n-                total + trade.size.unsigned_abs() as f64 * close\n+                total + trade.size.unsigned_abs() as f64 + /* ~ changed by cargo-mutants ~ */ close\n             });\n             let margin_available = (self.equity(close) - margin_used).max(0.0);\n             if remaining.unsigned_abs() as f64 * unit_cost > margin_available {\n                 return Err(BrokerError::Unsupported(\n                     \"Rust broker does not support insufficient margin\",\n                 ));\n             }\n \n"
+  },
+  {
+   "name": "src/broker.rs:565:58: replace * with / in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace * with / in Broker::fill_order\n@@ -557,17 +557,17 @@\n \n         for _ in 0..offset_count {\n             self.close_trade(self.active[0], price, bar, at_open)?;\n         }\n \n         if remaining != 0 {\n             // The first batch only supports margin=1 and orders that pass its funding check.\n             let margin_used = self.active_trades_iter().fold(0.0, |total, trade| {\n-                total + trade.size.unsigned_abs() as f64 * close\n+                total + trade.size.unsigned_abs() as f64 / /* ~ changed by cargo-mutants ~ */ close\n             });\n             let margin_available = (self.equity(close) - margin_used).max(0.0);\n             if remaining.unsigned_abs() as f64 * unit_cost > margin_available {\n                 return Err(BrokerError::Unsupported(\n                     \"Rust broker does not support insufficient margin\",\n                 ));\n             }\n \n"
+  },
+  {
+   "name": "src/broker.rs:567:56: replace - with + in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace - with + in Broker::fill_order\n@@ -559,17 +559,17 @@\n             self.close_trade(self.active[0], price, bar, at_open)?;\n         }\n \n         if remaining != 0 {\n             // The first batch only supports margin=1 and orders that pass its funding check.\n             let margin_used = self.active_trades_iter().fold(0.0, |total, trade| {\n                 total + trade.size.unsigned_abs() as f64 * close\n             });\n-            let margin_available = (self.equity(close) - margin_used).max(0.0);\n+            let margin_available = (self.equity(close) + /* ~ changed by cargo-mutants ~ */ margin_used).max(0.0);\n             if remaining.unsigned_abs() as f64 * unit_cost > margin_available {\n                 return Err(BrokerError::Unsupported(\n                     \"Rust broker does not support insufficient margin\",\n                 ));\n             }\n \n             self.cash -= self.commission(remaining, adjusted);\n             let trade_id = self.trades.len();\n"
+  },
+  {
+   "name": "src/broker.rs:567:56: replace - with / in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:568:60: replace > with == in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:568:60: replace > with < in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:568:60: replace > with >= in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace > with >= in Broker::fill_order\n@@ -560,17 +560,17 @@\n         }\n \n         if remaining != 0 {\n             // The first batch only supports margin=1 and orders that pass its funding check.\n             let margin_used = self.active_trades_iter().fold(0.0, |total, trade| {\n                 total + trade.size.unsigned_abs() as f64 * close\n             });\n             let margin_available = (self.equity(close) - margin_used).max(0.0);\n-            if remaining.unsigned_abs() as f64 * unit_cost > margin_available {\n+            if remaining.unsigned_abs() as f64 * unit_cost >= /* ~ changed by cargo-mutants ~ */ margin_available {\n                 return Err(BrokerError::Unsupported(\n                     \"Rust broker does not support insufficient margin\",\n                 ));\n             }\n \n             self.cash -= self.commission(remaining, adjusted);\n             let trade_id = self.trades.len();\n             self.trades.push(Trade {\n"
+  },
+  {
+   "name": "src/broker.rs:568:48: replace * with + in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "missed",
+   "detail": "",
+   "diff": "--- src/broker.rs\n+++ replace * with + in Broker::fill_order\n@@ -560,17 +560,17 @@\n         }\n \n         if remaining != 0 {\n             // The first batch only supports margin=1 and orders that pass its funding check.\n             let margin_used = self.active_trades_iter().fold(0.0, |total, trade| {\n                 total + trade.size.unsigned_abs() as f64 * close\n             });\n             let margin_available = (self.equity(close) - margin_used).max(0.0);\n-            if remaining.unsigned_abs() as f64 * unit_cost > margin_available {\n+            if remaining.unsigned_abs() as f64 + /* ~ changed by cargo-mutants ~ */ unit_cost > margin_available {\n                 return Err(BrokerError::Unsupported(\n                     \"Rust broker does not support insufficient margin\",\n                 ));\n             }\n \n             self.cash -= self.commission(remaining, adjusted);\n             let trade_id = self.trades.len();\n             self.trades.push(Trade {\n"
+  },
+  {
+   "name": "src/broker.rs:568:48: replace * with / in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:574:23: replace -= with += in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:574:23: replace -= with /= in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:595:22: replace != with == in Broker::fill_order",
+   "function": "Broker::fill_order",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:605:9: replace Broker::close_trade -> Result<(), BrokerError> with Ok(())",
+   "function": "Broker::close_trade",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:605:45: replace != with == in Broker::close_trade",
+   "function": "Broker::close_trade",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:613:19: replace += with -= in Broker::close_trade",
+   "function": "Broker::close_trade",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:613:19: replace += with *= in Broker::close_trade",
+   "function": "Broker::close_trade",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:613:44: replace - with + in Broker::close_trade",
+   "function": "Broker::close_trade",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:613:44: replace - with / in Broker::close_trade",
+   "function": "Broker::close_trade",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:617:38: replace + with - in Broker::close_trade",
+   "function": "Broker::close_trade",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:617:38: replace + with * in Broker::close_trade",
+   "function": "Broker::close_trade",
+   "genre": "BinaryOperator",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:647:9: replace Broker::cash -> f64 with 0.0",
+   "function": "Broker::cash",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:647:9: replace Broker::cash -> f64 with 1.0",
+   "function": "Broker::cash",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:647:9: replace Broker::cash -> f64 with -1.0",
+   "function": "Broker::cash",
+   "genre": "FnValue",
+   "outcome": "caught_native",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:651:9: replace Broker::equity_curve -> &[f64] with Vec::leak(Vec::new())",
+   "function": "Broker::equity_curve",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:651:9: replace Broker::equity_curve -> &[f64] with Vec::leak(vec![0.0])",
+   "function": "Broker::equity_curve",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:651:9: replace Broker::equity_curve -> &[f64] with Vec::leak(vec![1.0])",
+   "function": "Broker::equity_curve",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  },
+  {
+   "name": "src/broker.rs:651:9: replace Broker::equity_curve -> &[f64] with Vec::leak(vec![-1.0])",
+   "function": "Broker::equity_curve",
+   "genre": "FnValue",
+   "outcome": "caught_differential",
+   "detail": "",
+   "diff": null
+  }
+ ]
+}
