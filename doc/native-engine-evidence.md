@@ -92,6 +92,8 @@ uv run --no-sync python -m backtesting.test.test_native_random --case 294
 
 ## 6. 簡報建議順序
 
+各頁畫面、講稿、來源與彙整檢查清單見[原生引擎簡報材料](native-engine-slides.md)。
+
 1. **問題與範圍**：跨語言移植最怕靜默改變撮合與帳務；以 Python v0.6.6 當 oracle，只替換 broker。
 2. **以量測決定工作**：展示 100k bars 的兩個 workload profiling；把模型上限與實測倍率分開。
 3. **用反例說明測試設計**：float32 觸價差異、同根重跑、warning callback 的中途 queue 狀態，對應等價類別、邊界與風險。
