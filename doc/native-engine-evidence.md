@@ -1,6 +1,6 @@
 # 原生引擎：報告與簡報材料
 
-整理日期：2026-12-08（Asia/Taipei）。供 [#43](https://github.com/ryanovovo/ST-final-project/issues/43) 與 [#51](https://github.com/ryanovovo/ST-final-project/issues/51) 彙整使用；只涵蓋 @fakraze 負責的架構、profiling、原生引擎與 fuzz 證據。正式差分驗收、最終效能評估與全組 review 仍分別由 #47、#50、#43/#51 追蹤。
+整理日期：2026-12-10（Asia/Taipei）。供 [#43](https://github.com/ryanovovo/ST-final-project/issues/43) 與 [#51](https://github.com/ryanovovo/ST-final-project/issues/51) 彙整使用；只涵蓋 @fakraze 負責的架構、profiling、原生引擎與 fuzz 證據。正式差分驗收、最終效能評估與全組 review 仍分別由 #47、#50、#43/#51 追蹤。
 
 ## 1. 實作範圍與 oracle
 
@@ -63,18 +63,20 @@ Oracle 以 v0.6.6 的 Python 行為為準。原版在 exclusive 取消、破產�
 
 新增三個 native 測試方法共 40 個 subcases：多空 bracket 的精確 high/low 與一 ULP 外側、stop/limit 進場的同根重跑與 warning 端點，以及 margin 剛好足夠／超一單位（含槓桿與固定費用）。固定案例獨立斷言成交 bar／價格、warning、queue 及資金；針對性的 trigger、margin 與六個條件進場重跑／warning 比較條件 mutation 均能被抓到。這是指定 predicate 的偵測證據，沒有重跑 #98 的完整 cargo-mutants score，也沒有宣稱其所有 at-open dtype survivors 已消除。[#47 交接](https://github.com/ryanovovo/ST-final-project/issues/47#issuecomment-7509222560) 保留各批正式驗收與已知差異的待辦。
 
-### 已提交的隨機策略對照（#103）
+### 已合併的隨機策略對照（#103）
 
 [#103](https://github.com/ryanovovo/ST-final-project/pull/103) 將獨立腳本整理為 [`test_native_random.py`（`ba7fc14`）](https://github.com/ryanovovo/ST-final-project/blob/ba7fc146263bce294467bd3d76925779cf625cdf/backtesting/test/test_native_random.py)。每個 case 編號決定 GOOG 區間、broker 設定及策略 seed，可單獨重放；策略包含各類下單、部分平倉、撤單及 SL/TP 修改。作者在 #91 `2abd059` 加此測試的 release build 上記錄 **3,000 組、0 不一致**，其中 528 組破產、2,373 組有 margin warning、2,196 組有部分平倉、2,600 組有空單。這批 seed 與舊 review 的腳本不同，不混用兩批統計。
 
-在包含上述 #103 來源提交的 checkout，依 [Rust 建置說明](../rust/README.md) 完成 release 原生模組建置後，可重跑：
+[#103](https://github.com/ryanovovo/ST-final-project/pull/103) 的最終 head `ce29baf` 於 2026-12-09 squash 合併為 [`39de56e`](https://github.com/ryanovovo/ST-final-project/commit/39de56e966fab5388bb8be0adf0629cc288345c7)。合併版本的測試模組與上述 `ba7fc14` 來源逐位元相同。[master `0c6c7d1` 的 CI 48474565008](https://github.com/ryanovovo/ST-final-project/actions/runs/48474565008) 已成功；其中 `native-build` job 執行此模組預設的 **200 組**案例，與上述本機 **3,000 組**的結果分開記錄。在包含該模組的 checkout，依 [Rust 建置說明](../rust/README.md) 完成 release 原生模組建置後，可重跑：
 
 ```sh
 uv run --no-sync python -m backtesting.test.test_native_random --cases 3000
 uv run --no-sync python -m backtesting.test.test_native_random --case 294
 ```
 
-該版本將 SL/TP 訂單的 `Order.size` 先轉成 float，只比較數值，以明確保留整數 FIFO 縮量後的 int/float 型別差異（[#91 重現紀錄](https://github.com/ryanovovo/ST-final-project/pull/91#issuecomment-7509949408)）。因此零不一致並非所有公開 scalar 型別已完全相同。`Strategy.equity` 的 Python／NumPy float 歸為同類，私有 `margin_available` 也只比數值；其餘離散欄位與數值容忍方式以該來源版本為準。這是已提交 PR 的可重現證據，不等於 #103 已合併或已在 master CI 驗收，也不替代 #47 的完整範圍統計。
+上述 `ba7fc14`／`39de56e` 版本將 SL/TP 訂單的 `Order.size` 先轉成 float，只比較數值，以明確保留整數 FIFO 縮量後的 int/float 型別差異（[#91 重現紀錄](https://github.com/ryanovovo/ST-final-project/pull/91#issuecomment-7509949408)）。因此零不一致並非所有公開 scalar 型別已完全相同。`Strategy.equity` 的 Python／NumPy float 歸為同類，私有 `margin_available` 也只比數值；其餘離散欄位與數值容忍方式以該來源版本為準。這是該來源版本的比較口徑；#103 的合併與 master CI 執行不替代 #47 的完整範圍統計。
+
+整數 FIFO 縮量後的公開 `Order.size` 型別差異，由 [#104](https://github.com/ryanovovo/ST-final-project/pull/104) 的 `1e6bc6a` 修正來源處理。[12/10 同 head 隊友核准](https://github.com/ryanovovo/ST-final-project/pull/104#pullrequestreview-6274984712)記錄：與 master `0c6c7d1` 整合、移除 `float(o.size)` 後，本機嚴格型別比對 **3,000 組、0 不一致**，並以四處型別 metadata mutation 檢查固定回歸能偵測錯誤。此處引用的是指定 PR 來源的已驗證修正，不將舊版本的型別限制描述成修正後的行為，也不以該次本機驗證代替修正合併後的 master CI。
 
 #74/#90/#91 的完整 Python regression 曾遇 forkserver socket 沙箱限制，個別執行另有 timing 門檻失敗；PR 已記錄允許 socket、停止平行編譯後的成功重跑。不能將它們寫成首次完整執行零失敗。
 
