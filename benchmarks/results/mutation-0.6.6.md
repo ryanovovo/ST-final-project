@@ -201,9 +201,13 @@ uv run mutmut show <mutant 名稱>          # 看單一 mutant 的 diff
 | `_commission_rates` | 15 | 6 | 9 | 0 | 40.0% |
 | **合計** | **671** | **519** | **109** | **43** | **77.35%** |
 
-和「補測試後」相比，存活只少 1 個，在 `_process_orders`：GH #1340 的修正把 `if price == stop_price:` 改成 `if order is trade._sl_order:`，原本對 `==` 的 mutant 不再存在。其餘函式的存活數都相同（`_Broker.__init__` 與 `_commission_rates()` 合計 13 個，和原本 `_Broker.__init__` 的 13 個相同）。
+和「補測試後」相比，存活只少 1 個：`_process_orders` 的 mutant 32 被殺死。這個 mutant 把空單 limit 觸發的 `high >= order.limit` 改成 `high > order.limit`。其餘函式的存活數都相同（`_Broker.__init__` 與 `_commission_rates()` 合計 13 個，和原本 `_Broker.__init__` 的 13 個相同）。
 
-**第 3、4 週新增的測試沒有多殺死任何引擎範圍內的 mutant。** PR #62（`TestIssue23Oracle`）記錄的是例外與 warning 的行為，PR #79、#83 測的是 `optimize` 與 `lib.py`，PR #69、#82 的已知 bug 重現測試（`TestKnownBugs`）不在 mutmut 的測試選擇內。撮合與帳務的單元測試從第 2 週後就沒有增加，#77 要補的正是這一塊。
+殺死它的是 PR #62 的 `TestIssue23Oracle.test_set_tp_after_trade_closes_waits_until_later_matching_bar`。這個測試替已平倉的多單交易設 TP，佇列裡因此留下一張 limit 為 110 的賣單；第 12 根的 High 剛好等於 110，原版在那一根判定 limit 觸發，接著丟出 `AssertionError`。mutant 在 High 等於 limit 時不會觸發，例外不會發生。套用 mutant 32 後執行量測用的測試，只有這個測試失敗（1 failed、104 passed）；再把它排除，全部通過。
+
+`_process_orders` 的原始碼在三次量測之間沒有變動（v0.6.6、`107121a`、`0a26035` 逐字相同），271 個 mutant 的編號可以直接對照。逐一比對基準與這次的結果：mutant 集合沒有變動的 21 個函式中，結果不同的有 18 個，全部是存活變成殺死。其中 17 個是[與 #27、#29、#30 對照](#與-272930-對照)列出的 mutant，第 18 個就是 mutant 32。「補測試後」那次量測的逐一結果沒有保留，所以這裡用基準的結果加上那 17 個的清單來對照。
+
+**第 3、4 週新增的測試只多殺死 1 個引擎範圍內的 mutant，而且不是針對撮合邊界寫的測試。** PR #62（`TestIssue23Oracle`）記錄的是例外與 warning 的行為，其中一個案例剛好用到 High 等於 limit 的 K 棒，才殺死 mutant 32；同一個邊界的多單版本（mutant 31，`low <= order.limit` 改成 `<`）仍然存活。PR #79、#83 測的是 `optimize` 與 `lib.py`，PR #69、#82 的已知 bug 重現測試（`TestKnownBugs`）不在 mutmut 的測試選擇內。撮合與帳務的單元測試從第 2 週後就沒有增加，#77 要補的正是這一塊。
 
 ### 存活的 mutant 分類
 
@@ -214,7 +218,7 @@ uv run mutmut show <mutant 名稱>          # 看單一 mutant 的 diff
 | 輸入驗證 | 12 | `cash`、`margin`、`commission`、`portion`、`trade.sl`／`trade.tp` 價格的邊界 |
 | 內部不變條件 | 9 | 正常使用時不會觸發的 `assert`，例如 `_reduce_trade` 開頭的方向檢查 |
 
-這次的分類以 `mutmut show` 逐一判斷。`new_order` 25、28（多單 SL／TP 檢查的 `<` 改 `<=`）沿用基準的歸類，算在語意。和「補測試後」的 48／36／17／9 相比，差異來自 `_commission_rates()` 的 9 個存活重新歸類（5 個訊息、4 個輸入驗證），以及上面提到少掉的 1 個語意 mutant。
+這次的分類以 `mutmut show` 逐一判斷。`new_order` 25、28（多單 SL／TP 檢查的 `<` 改 `<=`）沿用基準的歸類，算在語意。和「補測試後」的 48／36／17／9 相比，差異來自 `_commission_rates()` 的 9 個存活重新歸類（5 個訊息、4 個輸入驗證），以及上面提到被殺死的 1 個語意 mutant（`_process_orders` 32）。
 
 ### 對照 #77 要補的測試
 
