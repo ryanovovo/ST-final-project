@@ -2,14 +2,16 @@
 
 Refs #39。量測原生引擎要取代的程式碼，作為第二週補測試與後續差分測試的依據。
 
-| 指標 | 補測試前（基準） | 補測試後（#54、#56） |
-|---|---:|---:|
-| **Mutation Score** | **74.66%**（501 / 671） | **77.20%**（518 / 671） |
-| 已涵蓋 mutant 的殺死率 | 79.78%（501 / 628） | 82.48%（518 / 628） |
-| 殺死 | 501 | 518 |
-| 存活 | 127 | 110 |
-| 沒有測試涵蓋 | 43 | 43 |
-| Mutant 總數 | 671 | 671 |
+| 指標 | 補測試前（基準） | 補測試後（#54、#56） | 第 5 週的 `master`（#76） |
+|---|---:|---:|---:|
+| **Mutation Score** | **74.66%**（501 / 671） | **77.20%**（518 / 671） | **77.35%**（519 / 671） |
+| 已涵蓋 mutant 的殺死率 | 79.78%（501 / 628） | 82.48%（518 / 628） | 82.64%（519 / 628） |
+| 殺死 | 501 | 518 | 519 |
+| 存活 | 127 | 110 | 109 |
+| 沒有測試涵蓋 | 43 | 43 | 43 |
+| Mutant 總數 | 671 | 671 | 671 |
+
+第 5 週的量測在 `master` 的 `0a26035` 上執行，範圍多了 `_commission_rates()`，原因見[第 5 週重新量測](#第-5-週重新量測76)。
 
 Mutation Score 為「殺死 / Mutant 總數」，沒有測試涵蓋的 mutant 視為存活。這 43 個 mutant 全部在 `Order.__repr__` 與 `Trade.__repr__`，仍屬於量測範圍。分母固定為全部 mutant，日後有測試開始執行 `__repr__` 時，分數只會上升，不會因為分母變大而下降。
 
@@ -136,13 +138,17 @@ uv sync
 rm -rf mutants
 TQDM_DISABLE=1 BOKEH_BROWSER=none SKIP_TIMING_TESTS=1 uv run mutmut run --max-children 4 \
     'backtesting.backtesting.xǁ_Brokerǁ*' 'backtesting.backtesting.xǁOrderǁ*' \
-    'backtesting.backtesting.xǁTradeǁ*' 'backtesting.backtesting.xǁPositionǁ*'
+    'backtesting.backtesting.xǁTradeǁ*' 'backtesting.backtesting.xǁPositionǁ*' \
+    'backtesting.backtesting.x__commission_rates*'
+uv run mutmut export-cicd-stats          # 殺死、存活、沒有測試的總數，寫入 mutants/mutmut-cicd-stats.json
 uv run mutmut results                    # 列出存活的 mutant
 uv run mutmut show <mutant 名稱>          # 看單一 mutant 的 diff
 ```
 
 - **`--max-children` 不要一開始就設很大。** 每個 worker 都是載入了 pandas、bokeh 與整個測試套件的 pytest 程序。曾經用 16 個 worker（當時還包含 `test_MultiBacktest`）耗盡 15 GB 記憶體，WSL 必須重開。
 - 結果快取在 `mutants/`（已列入 `.gitignore`）。測試或設定改變後要先刪除 `mutants/` 再量。
+- `x__commission_rates*` 從第 5 週起加入，`v0.6.6` 沒有這個函式，在該版本上不會選到任何 mutant。
+- 各函式的數字由 `mutants/backtesting/backtesting.py.meta` 的 `exit_code_by_key` 統計：`1` 為殺死，`0` 為存活，`33` 為沒有測試涵蓋，`null` 為範圍外沒有執行。
 
 ## 能否放進 CI
 
@@ -153,3 +159,93 @@ uv run mutmut show <mutant 名稱>          # 看單一 mutant 的 diff
 - mutmut 會快取結果，設定也有依 git 變更只重跑受影響函式的選項（`use_git_change_detection`）。對改動 `backtesting/backtesting.py` 的 PR 做增量執行可能可行，但效果還沒有驗證。
 
 這個 workflow 可以和 #48（差分測試進 CI）一起規劃。
+
+## 第 5 週重新量測（#76）
+
+在 `master` 的 `0a26035`（已合併 PR #62、#64、#69、#74、#79、#82、#83 等）重新量測，設定與上面相同。
+
+### 範圍與測試選擇的變動
+
+- **`_commission_rates()` 加入範圍。** PR #64 把手續費的檢查從 `_Broker.__init__` 抽成模組層級的 `_commission_rates()`，供 Python 與 Rust 引擎共用。它不屬於四個類別，原本的 glob 選不到，`_Broker.__init__` 從 43 個 mutant 變成 30 個，B18 的邊界（`-.1 <= relative < .1`）也會掉出量測範圍。所以加上 `'backtesting.backtesting.x__commission_rates*'`（15 個 mutant）。
+- **`Trade.__init__` 少 2 個 mutant。** PR #64 把 `self._commissions = 0` 移成類別屬性，原本對這一行產生的 2 個 mutant 不再存在。
+- 以上兩項加起來剛好抵銷：`_Broker.__init__` 減 13、`Trade.__init__` 減 2、`_commission_rates()` 加 15，**總數仍是 671**，三次量測的分母相同。
+- **排除 `TestOptimize::test_method_skopt_is_deprecated_alias_of_sambo`。** PR #79 新增的這個測試斷言 deprecation warning 指向呼叫它的測試檔。mutmut 的 trampoline 多了一層 stack frame，warning 會指向 mutmut 內部，所以這個測試在 mutmut 下必定失敗，mutmut 在收集統計時就會中止。它測的是 `Backtest.optimize`，不在量測範圍內。設定寫在 `pyproject.toml` 的 `[tool.mutmut]`。
+
+### 結果
+
+| 函式 | Mutants | 殺死 | 存活 | 沒有測試 | Score |
+|---|---:|---:|---:|---:|---:|
+| `Order.__init__` | 10 | 10 | 0 | 0 | 100.0% |
+| `Order.__repr__` | 31 | 0 | 0 | 31 | 0.0% |
+| `Order._replace` | 6 | 6 | 0 | 0 | 100.0% |
+| `Order.cancel` | 4 | 4 | 0 | 0 | 100.0% |
+| `Position.__bool__` | 2 | 2 | 0 | 0 | 100.0% |
+| `Position.__init__` | 1 | 1 | 0 | 0 | 100.0% |
+| `Position.close` | 2 | 2 | 0 | 0 | 100.0% |
+| `Trade.__init__` | 9 | 9 | 0 | 0 | 100.0% |
+| `Trade.__repr__` | 12 | 0 | 0 | 12 | 0.0% |
+| `Trade.__set_contingent` | 41 | 37 | 4 | 0 | 90.2% |
+| `Trade._copy` | 1 | 1 | 0 | 0 | 100.0% |
+| `Trade._replace` | 6 | 6 | 0 | 0 | 100.0% |
+| `Trade.close` | 36 | 29 | 7 | 0 | 80.6% |
+| `_Broker.__init__` | 30 | 26 | 4 | 0 | 86.7% |
+| `_Broker._adjusted_price` | 8 | 8 | 0 | 0 | 100.0% |
+| `_Broker._close_trade` | 24 | 24 | 0 | 0 | 100.0% |
+| `_Broker._commission_func` | 4 | 4 | 0 | 0 | 100.0% |
+| `_Broker._open_trade` | 20 | 20 | 0 | 0 | 100.0% |
+| `_Broker._process_orders` | 271 | 216 | 55 | 0 | 79.7% |
+| `_Broker._reduce_trade` | 31 | 21 | 10 | 0 | 67.7% |
+| `_Broker._trades_cache_clear` | 9 | 9 | 0 | 0 | 100.0% |
+| `_Broker.new_order` | 76 | 62 | 14 | 0 | 81.6% |
+| `_Broker.next` | 22 | 16 | 6 | 0 | 72.7% |
+| `_commission_rates` | 15 | 6 | 9 | 0 | 40.0% |
+| **合計** | **671** | **519** | **109** | **43** | **77.35%** |
+
+和「補測試後」相比，存活只少 1 個：`_process_orders` 的 mutant 32 被殺死。這個 mutant 把空單 limit 觸發的 `high >= order.limit` 改成 `high > order.limit`。其餘函式的存活數都相同（`_Broker.__init__` 與 `_commission_rates()` 合計 13 個，和原本 `_Broker.__init__` 的 13 個相同）。
+
+殺死它的是 PR #62 的 `TestIssue23Oracle.test_set_tp_after_trade_closes_waits_until_later_matching_bar`。這個測試替已平倉的多單交易設 TP，佇列裡因此留下一張 limit 為 110 的賣單；第 12 根的 High 剛好等於 110，原版在那一根判定 limit 觸發，接著丟出 `AssertionError`。mutant 在 High 等於 limit 時不會觸發，例外不會發生。套用 mutant 32 後執行量測用的測試，只有這個測試失敗（1 failed、104 passed）；再把它排除，全部通過。
+
+`_process_orders` 的原始碼在三次量測之間沒有變動（v0.6.6、`107121a`、`0a26035` 逐字相同），271 個 mutant 的編號可以直接對照。逐一比對基準與這次的結果：mutant 集合沒有變動的 21 個函式中，結果不同的有 18 個，全部是存活變成殺死。其中 17 個是[與 #27、#29、#30 對照](#與-272930-對照)列出的 mutant，第 18 個就是 mutant 32。「補測試後」那次量測的逐一結果沒有保留，所以這裡用基準的結果加上那 17 個的清單來對照。
+
+**第 3、4 週新增的測試只多殺死 1 個引擎範圍內的 mutant，而且不是針對撮合邊界寫的測試。** PR #62（`TestIssue23Oracle`）記錄的是例外與 warning 的行為，其中一個案例剛好用到 High 等於 limit 的 K 棒，才殺死 mutant 32；同一個邊界的多單版本（mutant 31，`low <= order.limit` 改成 `<`）仍然存活。PR #79、#83 測的是 `optimize` 與 `lib.py`，PR #69、#82 的已知 bug 重現測試（`TestKnownBugs`）不在 mutmut 的測試選擇內。撮合與帳務的單元測試從第 2 週後就沒有增加，#77 要補的正是這一塊。
+
+### 存活的 mutant 分類
+
+| 類別 | 數量 | 說明 |
+|---|---:|---|
+| 語意 | 47 | 改變撮合、部位或資金的行為 |
+| 訊息字串 | 41 | 只改 `assert`、`warn`、`raise` 的訊息文字，或把 `category=UserWarning` 改成 `None`／省略（預設就是 `UserWarning`，等價） |
+| 輸入驗證 | 12 | `cash`、`margin`、`commission`、`portion`、`trade.sl`／`trade.tp` 價格的邊界 |
+| 內部不變條件 | 9 | 正常使用時不會觸發的 `assert`，例如 `_reduce_trade` 開頭的方向檢查 |
+
+這次的分類以 `mutmut show` 逐一判斷。`new_order` 25、28（多單 SL／TP 檢查的 `<` 改 `<=`）沿用基準的歸類，算在語意。和「補測試後」的 48／36／17／9 相比，差異來自 `_commission_rates()` 的 9 個存活重新歸類（5 個訊息、4 個輸入驗證），以及上面提到被殺死的 1 個語意 mutant（`_process_orders` 32）。
+
+### 對照 #77 要補的測試
+
+存活的語意與輸入驗證 mutant，依 `doc/test-strategy.md` 第 3、4 節的編號，預期由 #77 的測試殺死：
+
+| 項目 | 存活的 mutant |
+|---|---|
+| B1 多單 stop 觸發 | `_process_orders` 24 |
+| B2 limit 觸發 | `_process_orders` 31 |
+| B3 limit 等於 stop | `_process_orders` 37 |
+| B4 下單帶 SL／TP | `new_order` 73、75 |
+| B5 進場那根的 SL／TP | `_process_orders` 228、230–238、242、244–249 |
+| B6 多單 SL／TP 等於參考價 | `new_order` 25、28 |
+| B8 比例下單的取整 | `_process_orders` 153 |
+| B10 破產 | `_Broker.next` 9、10、19、20、21 |
+| B11 剩餘 2 單位 | `Trade.close` 17 |
+| B12 `portion` 的範圍 | `Trade.close` 3、5 |
+| B13 `cash`、`margin` | `_Broker.__init__` 1、2、4、6 |
+| B18 `commission` | `_commission_rates` 10–13 |
+| B19 `trade.sl`／`trade.tp` 的價格 | `Trade.__set_contingent` 9、10 |
+| R12 部分平倉帶 SL／TP | `_reduce_trade` 15–18、22、23 |
+| R15 `tag` 的傳遞 | `Trade.close` 27、31；`Trade.__set_contingent` 30、33 |
+| 同一根多筆訂單 | `_process_orders` 15、163、171、207 |
+| 其他 | `new_order` 16（`size > 0` 改 `>= 0`，`size` 不會是 0）；`_process_orders` 176（反向單剛好等於舊交易大小） |
+
+### 環境
+
+- Linux 6.18（WSL2），Intel Core i5-13600K（20 執行緒），24 GB 記憶體
+- Python 3.12.14、mutmut 3.8.1、pytest 9.2.0、pandas 3.0.6、numpy 2.5.4、bokeh 3.10.2
+- `--max-children 4`，四個類別耗時 13 分 48 秒，最大 RSS 約 730 MB；`_commission_rates()` 另外補跑，使用相同的 `mutants/` 快取
