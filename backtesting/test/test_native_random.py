@@ -45,10 +45,7 @@ class RandomProgram(Strategy):
             len(self.data), self.equity, broker._cash, float(broker.margin_available),
             self.position.size,
             [(t.size, t.entry_price, t.entry_bar, t.sl, t.tp) for t in self.trades],
-            # After an int FIFO fill reduces a trade, Python's SL/TP orders get
-            # the trade's int size; Rust returns a float. Reported in #91; only
-            # the value is compared until that is fixed.
-            [(float(o.size), o.limit, o.stop, o.sl, o.tp, o.is_contingent) for o in self.orders],
+            [(o.size, o.limit, o.stop, o.sl, o.tp, o.is_contingent) for o in self.orders],
         ))
         for _ in range(self.rng.integers(0, 3)):
             try:

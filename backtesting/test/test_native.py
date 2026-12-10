@@ -795,6 +795,9 @@ class TestNativePositionAccounting(unittest.TestCase):
                     ((-side * 2., float), (-side * 2., float)),
                 ]
                 self.assertEqual(stats['_strategy'].snapshots, expected)
+                oracle = Backtest(order_feed(FLAT_BAR, FLAT_BAR, FLAT_BAR, FLAT_BAR), Resize,
+                                  engine='python', finalize_trades=True, cash=10_000).run()
+                self.assertEqual(oracle['_strategy'].snapshots, expected)
 
     def test_warning_callback_sees_contingent_order_size_types_after_fifo(self):
         class ResizeBeforeWarning(NoOp):
