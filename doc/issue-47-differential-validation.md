@@ -177,9 +177,9 @@ This is local evidence, not a claim about the latest PR CI.
 | Scope | Passed | Mismatch | Unsupported | Status |
 | --- | --- | --- | --- | --- |
 | #23 eight oracle cases | 7 | 1 | 0 observed | Exact scenario mapping complete; mismatch decision pending |
-| #44 market/accounting | Not independently counted | Not independently counted | Not independently counted | Existing paired coverage; final settings matrix pending |
-| #45 conditional orders | Not independently counted | Not independently counted | Not independently counted | Existing paired coverage; boundary matrix pending |
-| #46 positions/margin/bankruptcy | Not independently counted | Not independently counted | Not independently counted | Existing fixed and seeded coverage; batch tally pending |
+| #44 market/accounting | 2 methods + 48 subtests passed (selected) | 0 in selected run | Not independently counted | Full settings matrix pending |
+| #45 conditional orders | 4 methods + 16 subtests passed (selected) | 0 in selected run | Not independently counted | Full boundary matrix pending |
+| #46 positions/margin/bankruptcy | 4 methods + 64 subtests passed (selected) | 0 in selected run | Not independently counted | Full acceptance matrix pending |
 
 The 47 passed native pytest methods and 195 passed subtests are
 suite-wide results, not independently classified batch totals.
