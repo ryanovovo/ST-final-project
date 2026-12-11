@@ -108,32 +108,23 @@ they do not establish parity for every real-world exception scenario.
 
 ## Issue #23 — Eight-case acceptance mapping
 
-This table maps the eight Python oracle cases in
-`TestIssue23Oracle` to existing native evidence. Related native
-tests use different strategies or OHLC inputs in some cases.
-A related test is not automatically an exact paired replay.
+The following results replay the original Python oracle inputs
+against both engines. Exact regression tests are in `test_native.py`.
 
-| Oracle case | Existing native evidence | Acceptance status |
+| Oracle case | Regression evidence | Result |
 | --- | --- | --- |
-| Cancel filled order | `test_cancel_filled_order_raises_at_call_in_both_engines`: both raise `ValueError`, observed at zero-based bar 1 | Paired behavior demonstrated; input differs |
-| Set SL after stop loss | `test_cancel_and_replace_contingent_orders`: both raise `ValueError` after the consumed SL is modified | Related paired behavior; exact oracle replay pending |
-| Stale TP matches on next bar | `test_stale_take_profit_raises_on_the_matching_bar`: both raise `AssertionError` | Related paired behavior; exact exception bar comparison pending |
-| Stale TP matches on later bar | Same native test observes a pending TP at bars 2 and 3 before the failure | Partial evidence; exact delayed oracle replay pending |
-| Stale TP never matches | Python oracle verifies that the order remains pending | Exact Rust/Python replay not yet established |
-| Inverted OHLC and negative prices | `test_noop_with_unusual_ohlc_matches_python`: trades and equity curves match for both engines with NoOp | Paired NoOp behavior demonstrated |
-| Fractional unit size in normal mode | Python oracle expects `AssertionError` | Exact Rust/Python replay not yet established |
-| Fractional unit size with `python -O` | Python oracle records truncated size `[2]` | Known compatibility limitation; paired acceptance pending |
+| Cancel filled order | `test_issue23_stale_reference_errors_exact_oracle_replay` | PASS: `ValueError`, zero-based bar 7 |
+| Set SL after stop loss | Same exact replay test | PASS: `ValueError`, zero-based bar 7 |
+| Stale TP matches on next bar | `test_issue23_stale_tp_exact_oracle_replay` | PASS: `AssertionError` at the expected matching step |
+| Stale TP matches on later bar | Same exact replay test | PASS: waits through 11 bars, raises on the 12th |
+| Stale TP never matches | Same exact replay test | PASS: pending order retained |
+| Inverted OHLC and negative prices | `test_issue23_unusual_ohlc_exact_oracle_replay` | PASS: both NoOp cases yield zero trades |
+| Fractional units, normal mode | `test_issue23_fractional_units_normal_mode_exact_oracle_replay` | PASS: matching `AssertionError` |
+| Fractional units, `python -O` | Manual two-engine reproduction | MISMATCH: Python `[2]`, Rust `ValueError`; decision pending |
 
-The Python oracle cases and native cases must not be counted as
-eight successful paired differential tests. The exception/warning
-framework compares type, stage, and bar, but that capability does
-not by itself establish coverage of all eight oracle scenarios.
-
-Current classification: no mismatch was reported by the completed
-local test runs; this does not prove zero mismatches across all
-promised scenarios. Cases without exact paired evidence remain
-pending, not passed or silently skipped. Known unsupported behavior
-must be recorded separately from a mismatch or a pytest skip.
+Summary: 7 paired scenarios pass; 1 confirmed mismatch;
+0 scenarios are silently skipped. The optimized-mode difference
+requires an explicit acceptance or scope decision.
 
 ## Batch acceptance evidence (#44, #45, #46)
 
@@ -156,3 +147,53 @@ master, including supported order and accounting operations.
 The CI default of 200 cases is distinct from the separate
 3,000-case local evidence reported for PR #104.
 Neither result alone proves exhaustive coverage of all batches.
+
+## Issue #23 exact replay results (2026-12-11)
+
+Seven of the eight oracle scenarios now have exact-input
+Rust/Python replay tests in `test_native.py`:
+
+- Cancel filled order and modify consumed SL:
+  both engines raise `ValueError` at zero-based bar 7.
+- Three stale TP scenarios: matching on the next bar,
+  matching later, and remaining unmatched.
+- Inverted OHLC / negative prices: both engines complete
+  the original NoOp scenarios with zero trades.
+- Fractional units in normal mode: both engines raise
+  `AssertionError` with the same size validation message.
+
+Known mismatch: with `python -O`, the Python oracle accepts
+`size=2.5` and records trade size `[2]`, while the Rust engine
+raises `ValueError` ("Order size must be a whole number of units").
+This is a confirmed behavior difference, not a passing case.
+It requires an explicit compatibility decision before #47 closure.
+
+Local native suite after these additions:
+47 passed, 195 subtests passed, 12 multiprocessing warnings.
+This is local evidence, not a claim about the latest PR CI.
+
+## Batch acceptance tally status (2026-12-11)
+
+| Scope | Passed | Mismatch | Unsupported | Status |
+| --- | --- | --- | --- | --- |
+| #23 eight oracle cases | 7 | 1 | 0 observed | Exact scenario mapping complete; mismatch decision pending |
+| #44 market/accounting | Not independently counted | Not independently counted | Not independently counted | Existing paired coverage; final settings matrix pending |
+| #45 conditional orders | Not independently counted | Not independently counted | Not independently counted | Existing paired coverage; boundary matrix pending |
+| #46 positions/margin/bankruptcy | Not independently counted | Not independently counted | Not independently counted | Existing fixed and seeded coverage; batch tally pending |
+
+The 47 passed native pytest methods and 195 passed subtests are
+suite-wide results, not independently classified batch totals.
+Do not add them to the 200-case CI randomized run or the separate
+3,000-case local result reported for #104.
+
+## Known differences and fixes
+
+| Case | Evidence | Classification | Decision |
+| --- | --- | --- | --- |
+| `python -O`, `buy(size=2.5)` | Python produces size `[2]`; Rust raises `ValueError` | Confirmed mismatch | Awaiting owner approval, fix, or explicit scope exclusion |
+| Public `Order.size` int/float type | PR #104, merged as `8542057` | Fixed historical difference | Strict-type randomized comparisons passed; no longer an open mismatch |
+| Locally outdated native `.so` | Rebuilt Rust release module and restored missing `order_size_is_float` | Environment issue | Resolved locally; not an engine parity mismatch |
+
+Final #44/#45/#46 passed/mismatch/unsupported totals have not yet
+been established by a committed, non-overlapping acceptance matrix.
+Required-check configuration and formal #47 closure remain pending.
