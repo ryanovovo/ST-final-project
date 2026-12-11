@@ -585,6 +585,46 @@ class TestNativeOrderMatching(unittest.TestCase):
                     Backtest(data, StaleTP, engine=engine).run(observations=observations)
                 self.assertEqual(observations, [(2, (110,)), (3, (110,))])
 
+    def test_issue23_stale_tp_exact_oracle_replay(self):
+        from backtesting.test._test import TestIssue23Oracle, _StaleReferenceStrategy
+
+        oracle = TestIssue23Oracle()
+        oracle.setUp()
+        delayed = oracle.data.copy()
+        delayed.iloc[11] = [109., 110., 108., 109.]
+
+        for engine in ('python', 'rust'):
+            with self.subTest(engine=engine):
+                for bars in (8, 9, 10, 11):
+                    with self.subTest(bars=bars):
+                        result = Backtest(
+                            delayed.iloc[:bars], _StaleReferenceStrategy,
+                            engine=engine,
+                        ).run(operation='tp', tp_price=110.)
+                        strategy = result['_strategy']
+                        self.assertEqual(result['# Trades'], 1)
+                        self.assertEqual([o.limit for o in strategy.orders], [110.])
+                        self.assertIs(strategy.orders[0].parent_trade,
+                                      strategy.closed_trades[0])
+
+                for data, bars, tp in (
+                    (oracle.data, 9, 90.),
+                    (delayed, 12, 110.),
+                ):
+                    with self.subTest(bars=bars, tp=tp):
+                        with self.assertRaises(AssertionError):
+                            Backtest(
+                                data.iloc[:bars], _StaleReferenceStrategy,
+                                engine=engine,
+                            ).run(operation='tp', tp_price=tp)
+
+                result = Backtest(
+                    oracle.data, _StaleReferenceStrategy, engine=engine,
+                ).run(operation='tp', tp_price=110.)
+                self.assertEqual(result['# Trades'], 1)
+                self.assertEqual(
+                    [o.limit for o in result['_strategy'].orders], [110.])
+
     def test_conditional_entry_bracket_boundary_reprocessing_and_warning(self):
         class Entry(ObserveOrders):
             side = 'buy'
