@@ -99,8 +99,60 @@ they do not establish parity for every real-world exception scenario.
 
 ## Follow-up
 
-1. Run lint and whitespace checks on the integration branch.
-2. Verify CI results and whether the differential job is a required check.
-3. Request review of the evidence and identify any additional acceptance
-   cases required for #47.
-4. Update this document when the relevant PRs have merged.
+1. Local lint and whitespace checks passed.
+2. PR #86 CI run 48739127133 passed all eight executed checks,
+   including differential and native-build; three checks were skipped.
+3. Confirm whether differential is configured as a required branch check.
+4. Finish the batch-by-batch counts and exact #23 exception-bar mapping.
+5. Reconcile evidence with final merged PRs before closing #47.
+
+## Issue #23 — Eight-case acceptance mapping
+
+This table maps the eight Python oracle cases in
+`TestIssue23Oracle` to existing native evidence. Related native
+tests use different strategies or OHLC inputs in some cases.
+A related test is not automatically an exact paired replay.
+
+| Oracle case | Existing native evidence | Acceptance status |
+| --- | --- | --- |
+| Cancel filled order | `test_cancel_filled_order_raises_at_call_in_both_engines`: both raise `ValueError`, observed at zero-based bar 1 | Paired behavior demonstrated; input differs |
+| Set SL after stop loss | `test_cancel_and_replace_contingent_orders`: both raise `ValueError` after the consumed SL is modified | Related paired behavior; exact oracle replay pending |
+| Stale TP matches on next bar | `test_stale_take_profit_raises_on_the_matching_bar`: both raise `AssertionError` | Related paired behavior; exact exception bar comparison pending |
+| Stale TP matches on later bar | Same native test observes a pending TP at bars 2 and 3 before the failure | Partial evidence; exact delayed oracle replay pending |
+| Stale TP never matches | Python oracle verifies that the order remains pending | Exact Rust/Python replay not yet established |
+| Inverted OHLC and negative prices | `test_noop_with_unusual_ohlc_matches_python`: trades and equity curves match for both engines with NoOp | Paired NoOp behavior demonstrated |
+| Fractional unit size in normal mode | Python oracle expects `AssertionError` | Exact Rust/Python replay not yet established |
+| Fractional unit size with `python -O` | Python oracle records truncated size `[2]` | Known compatibility limitation; paired acceptance pending |
+
+The Python oracle cases and native cases must not be counted as
+eight successful paired differential tests. The exception/warning
+framework compares type, stage, and bar, but that capability does
+not by itself establish coverage of all eight oracle scenarios.
+
+Current classification: no mismatch was reported by the completed
+local test runs; this does not prove zero mismatches across all
+promised scenarios. Cases without exact paired evidence remain
+pending, not passed or silently skipped. Known unsupported behavior
+must be recorded separately from a mismatch or a pytest skip.
+
+## Batch acceptance evidence (#44, #45, #46)
+
+The following maps existing tests to Rust engine batches.
+Test names indicate coverage areas, not exhaustive acceptance.
+
+| Batch | Existing paired evidence | Remaining verification |
+| --- | --- | --- |
+| #44 Market and accounting | `test_market_orders_match_python`, `test_float_prices_preserve_trade_scalars_and_commission_sum`; six PR #86 order scenarios include market buy/sell | Record committed settings matrix, including commission and spread |
+| #45 Conditional orders | `test_gap_stop_limit_waits_on_first_pass`, `test_same_bar_rerun_fills_the_cleared_stop_limit`, `test_stop_loss_precedes_resting_order_and_take_profit`, `test_conditional_entry_bracket_boundary_reprocessing_and_warning` | Map exact boundaries, short/long, cancel/replace and warning re-entry |
+| #46 Position and margin | `test_leverage_hedging_and_partial_closes`, `test_margin_capacity_accepts_equality_and_rejects_one_unit_over`, `test_bankruptcy_preserves_oracle_iteration_and_zero_tail`, `test_seeded_mixed_accounting` | Map combinations, exact per-bar assertions and final-source results |
+
+The differential file also contains Python/Python self-checks,
+Hypothesis shrinking tests, artifact tests, and comparison-framework
+unit tests. These are not additional Rust/Python parity scenarios.
+
+`test_native_random.py::test_random_programs_match_python`
+provides replayable seeded Rust/Python comparisons on merged
+master, including supported order and accounting operations.
+The CI default of 200 cases is distinct from the separate
+3,000-case local evidence reported for PR #104.
+Neither result alone proves exhaustive coverage of all batches.
