@@ -50,7 +50,7 @@
 - **待處理訂單**：必須在回測執行期間擷取 broker 或策略可觀察的訂單狀態，包含訂單類型、價格條件、數量及順序；不能只依靠最終 `_trades` 判斷。
 - **未平倉交易與持倉**：需要逐根擷取可觀察的交易、持倉與部位狀態，驗證交易建立、更新、部分平倉及結束的時機。
 - **Cash、Equity 與其他帳務狀態**：使用引擎提供的狀態或測試用觀察介面，在相同 K 棒的 broker step 完成後、`Strategy.next()` 執行前擷取，兩個引擎必須使用相同觀察時點；不得把最終績效指標視為完整的逐根帳務紀錄。
-- **Margin**：列為 #46 第三批驗證項目。目前 `_RustBroker` 尚未提供與 Python oracle 對應的 `margin_available` 觀察介面，故不能宣稱已完成 Margin 逐根比對；待介面實作後，以相同 K 棒、相同觀察時點的可用保證金進行浮點比較（相對誤差 `1e-9`、絕對誤差 `1e-6`）。
+- **Margin**：列為 #46 第三批驗證項目。`_RustBroker.margin_available` 觀察介面已隨 PR #91（合併提交 `8d91d46`）提供。`test_native.py` 的 `AccountingProgram` 與 `test_native_random.py` 已在 `Strategy.next()` 逐根記錄並比較 Python 與 Rust 的可用保證金（相對誤差 `1e-10`、絕對誤差 `1e-8`）。`test_differential.py` 的 Hypothesis 差分框架尚未納入 Margin 逐根比對，由 #47／#88 追蹤。正式規格仍要求在相同 K 棒、相同觀察時點比較，容忍值為相對誤差 `1e-9`、絕對誤差 `1e-6`。
 - **例外與警告**：記錄例外類型、發生階段（init／run）及發生 bar；一般警告記錄類別、次數與發生 bar。使用 `warnings.simplefilter('error')` 時，warning 轉為例外，必須比較例外類型及發生 bar；若事件發生在逐根執行前，bar 記為不適用。依第 6 節處理不支援情境。
 
 Issue #24 定義應觀察與比較的欄位，Issue #40 負責實作資料擷取與比對框架，Issue #47 依 Rust 各批次實際支援範圍執行驗證。
