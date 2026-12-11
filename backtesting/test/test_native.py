@@ -585,6 +585,35 @@ class TestNativeOrderMatching(unittest.TestCase):
                     Backtest(data, StaleTP, engine=engine).run(observations=observations)
                 self.assertEqual(observations, [(2, (110,)), (3, (110,))])
 
+    def test_issue23_stale_reference_errors_exact_oracle_replay(self):
+        from backtesting.test._test import TestIssue23Oracle, _StaleReferenceStrategy
+
+        oracle = TestIssue23Oracle()
+        oracle.setUp()
+
+        for operation in ('cancel', 'sl'):
+            for engine in ('python', 'rust'):
+                with self.subTest(operation=operation, engine=engine):
+                    try:
+                        Backtest(
+                            oracle.data, _StaleReferenceStrategy, engine=engine,
+                        ).run(operation=operation)
+                    except ValueError as exc:
+                        self.assertIn('list.remove', str(exc))
+                        tb = exc.__traceback__
+                    else:
+                        self.fail('Expected ValueError')
+
+                    bars = []
+                    while tb:
+                        frame = tb.tb_frame
+                        if (frame.f_code.co_name == 'next'
+                                and isinstance(frame.f_locals.get('self'),
+                                               _StaleReferenceStrategy)):
+                            bars.append(len(frame.f_locals['self'].data) - 1)
+                        tb = tb.tb_next
+                    self.assertEqual(bars, [7])
+
     def test_issue23_stale_tp_exact_oracle_replay(self):
         from backtesting.test._test import TestIssue23Oracle, _StaleReferenceStrategy
 
