@@ -585,6 +585,35 @@ class TestNativeOrderMatching(unittest.TestCase):
                     Backtest(data, StaleTP, engine=engine).run(observations=observations)
                 self.assertEqual(observations, [(2, (110,)), (3, (110,))])
 
+    def test_issue23_unusual_ohlc_exact_oracle_replay(self):
+        from backtesting.test._test import TestIssue23Oracle
+
+        oracle = TestIssue23Oracle()
+        oracle.setUp()
+        swap = {'High': 'Low', 'Low': 'High'}
+        cases = (
+            oracle.data.rename(columns=swap),
+            (-oracle.data).rename(columns=swap),
+        )
+        for data in cases:
+            with self.subTest(negative=bool((data.Close < 0).all())):
+                expected = Backtest(data, NoOp, engine='python').run()
+                actual = Backtest(data, NoOp, engine='rust').run()
+                self.assertEqual(expected['# Trades'], 0)
+                self.assertEqual(actual['# Trades'], 0)
+                assert_frame_equal(actual['_trades'], expected['_trades'])
+
+    def test_issue23_fractional_units_normal_mode_exact_oracle_replay(self):
+        from backtesting.test._test import SHORT_DATA, _FractionalUnitSizeStrategy
+
+        for engine in ('python', 'rust'):
+            with self.subTest(engine=engine):
+                with self.assertRaisesRegex(AssertionError, 'size must be'):
+                    Backtest(
+                        SHORT_DATA, _FractionalUnitSizeStrategy,
+                        engine=engine,
+                    ).run()
+
     def test_issue23_stale_reference_errors_exact_oracle_replay(self):
         from backtesting.test._test import TestIssue23Oracle, _StaleReferenceStrategy
 
