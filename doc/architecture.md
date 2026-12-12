@@ -303,17 +303,17 @@ P0、P1、P2 表示測試設計優先程度，不代表目前 Rust 引擎已支�
 | 交易 | 多空、部分平倉、SL/TP、未平倉狀態 | 狀態及順序一致 |
 | 價格與帳務 | entry/exit price、cash、equity、margin、commission、PnL | 浮點誤差容忍 |
 | 績效 | 兩邊共同存在的數值型 stats 欄位 | 依欄位類型比較 |
-| 例外與警告 | exception 類型、UserWarning 類別與次數 | 類別及次數一致，訊息另訂正規化規則 |
+| 例外與警告 | 例外類型、發生階段及 bar；UserWarning 類別、次數及發生 bar | 事件類型、階段、次數及發生位置一致；訊息另訂正規化規則 |
 
-浮點數暫建議使用 `rel_tol=1e-9`、`abs_tol=1e-6` 作為初步比較設定，**不是最終核准標準**。#24 必須針對金額、價格、比率及逐根 equity 分別確認適當容忍值，避免過寬而掩蓋錯誤。
+各類欄位的正式比較方式與誤差容忍值，以 `doc/differential-testing.md` 第 2 節為準；價格、金額、逐根 equity 與離散事件應分別套用對應規則，不得以單一容忍值取代。
 
 警告要在兩種設定下比對。一般設定下比對 `UserWarning` 的類別與次數；`warnings.simplefilter('error')` 下（測試的 `__main__.py` 與 CI 的 `PYTHONWARNINGS` 都會讓 warning 變成例外），warning 會在 `_process_orders` 執行到一半時變成例外並中止 `run()`，此時比對例外類型與發生的 bar。
 
-比較時須明確處理 NaN、正負無窮及缺少欄位的情況。`Commissions [$]` 在零手續費時可能不存在；`CAGR [%]` 也會受到 index 類型影響，不得將合法的欄位缺失直接誤判為引擎不一致。
+比較時須明確處理 NaN、正負無窮及缺少欄位的情況。`Commissions [$]` 在實付手續費總額為 0 時可能不存在（即使設定了非零手續費但沒有成交）；`CAGR [%]` 也會受到 index 類型影響，不得將合法的欄位缺失直接誤判為引擎不一致。
 
 ### 7.3 第 5 節的十項非直覺行為
 
-本節建議以 v0.6.6 的實測行為作為預設相容性目標，而不是在 Rust 移植時自行修正疑似 bug。
+本節以 v0.6.6 的實測行為作為相容性目標；具體比較規格及各行為的驗證批次，以 `doc/differential-testing.md` 第 4 節為準。
 
 | # | 行為 | 差分測試重點 |
 |---|---|---|
@@ -328,7 +328,7 @@ P0、P1、P2 表示測試設計優先程度，不代表目前 Rust 引擎已支�
 | 9 | 最後一根新訂單於收尾成交 | 未平倉交易與統計結果 |
 | 10 | trade_on_close 的 stop-market 價格可能超出當根範圍 | 成交價與成交 bar |
 
-以上十項先列為**候選相容性案例**。若團隊決定某項不予重現，必須在 #24 明確記錄已知差異、原因及受影響的測試案例，不得靜默忽略不一致。
+以上十項為承諾支援範圍內的相容性驗證案例。若團隊決定某項不予重現，必須明確記錄已知差異、原因及受影響的測試案例，經 Review 後才可排除，不得靜默忽略不一致。
 
 ### 7.4 Hypothesis 輸入產生策略
 
@@ -349,7 +349,7 @@ P0、P1、P2 表示測試設計優先程度，不代表目前 Rust 引擎已支�
 
 1. **#53、#44：** noop、市價單及基本帳務。
 2. **#45：** 限價、停損、停損限價、SL/TP 與同根重跑。
-3. **#46：** 多空部位、FIFO、hedging、exclusive_orders、部分平倉、保證金、commission、破產及相關例外。
+3. **#46：** 比例下單、部分 FIFO 平倉、hedging、exclusive_orders、部分平倉、保證金、trade_on_close、破產及相關例外；固定與比例 commission 已列於 #44，callable commission 屬延後範圍。
 4. **#47：** 對上述承諾範圍執行 Rust 與 Python oracle 差分測試，記錄案例數、不一致數與原因分類。
 
 依 #52 roadmap，保留 Python 的 `Backtest.run` 逐根迴圈，優先以 Rust 替換 broker。將迴圈移入 Rust、callable commission、零拷貝及結果 pickle 屬延後項目。
