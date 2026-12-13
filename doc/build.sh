@@ -62,6 +62,7 @@ https://www.investopedia.com/terms/n/nfa-compliance-rule-2-43b.asp
 https://www.investopedia.com/terms/b/backtesting.asp
 https://altpower.app/?q=vectorized+backtest
 https://altpower.app/?q=System+Quality+Number
+https://mybinder.org/v2/gh/kernc/backtesting.py/master?urlpath=lab%2Ftree%2Fdoc%2Fexamples%2FQuick%20Start%20User%20Guide.ipynb
 '
 user_agent='Mozilla/5.0 (X11; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0'
 pushd "$BUILDROOT" >/dev/null

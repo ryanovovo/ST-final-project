@@ -3,6 +3,7 @@
 Run: uv run --locked python -m pytest backtesting/test/test_differential.py -v
 """
 
+import inspect
 import json
 import math
 import numbers
@@ -17,6 +18,9 @@ import pytest
 from hypothesis import find, given, settings, strategies as st
 
 from backtesting import Backtest, Strategy, UnsupportedEngineFeatureError
+
+
+_BACKTEST_RUN_CODE = Backtest.run.__code__
 
 
 # Comparison tolerances are provisional until issue #24 is approved.
@@ -70,7 +74,9 @@ def compare_values(expected, actual, path="result"):
         return
 
     if isinstance(expected, (bool, np.bool_)) or isinstance(actual, (bool, np.bool_)):
-        assert isinstance(expected, (bool, np.bool_)) and isinstance(actual, (bool, np.bool_))
+        assert isinstance(expected, (bool, np.bool_)) and isinstance(
+            actual, (bool, np.bool_)
+        ), f"{path}: boolean type differs"
         assert bool(expected) == bool(actual), f"{path}: boolean differs"
         return
 
@@ -112,29 +118,83 @@ class Outcome:
     error: Optional[Exception] = None
     warning_categories: tuple = ()
     error_stage: Optional[str] = None
+    error_bar: Optional[int] = None
+    warning_bars: tuple = ()
 
 
-def run_engine(data, strategy, options=None, *, engine="python"):
+def _exception_bar(exc):
+    """Find the zero-based bar where Backtest.run() raised an exception."""
+    tb = exc.__traceback__
+    while tb is not None:
+        frame = tb.tb_frame
+        if frame.f_code is _BACKTEST_RUN_CODE:
+            bar = frame.f_locals.get("i")
+            return bar if isinstance(bar, int) else None
+        tb = tb.tb_next
+    return None
+
+
+def run_engine(data, strategy, options=None, *, engine="python",
+               warnings_as_errors=False):
     """Run an isolated backtest; Rust can use this same adapter once supported."""
     kwargs = dict(options or {})
     if engine != "python":
         kwargs["engine"] = engine
     with warnings.catch_warnings(record=True) as recorded:
-        warnings.simplefilter("always")
+        warnings.simplefilter(
+            "error" if warnings_as_errors else "always"
+        )
+        warning_bars = []
+        original_showwarning = warnings.showwarning
+
+        def capture_warning(*args, **kwargs):
+            frame = inspect.currentframe()
+            try:
+                while frame is not None:
+                    if frame.f_code is _BACKTEST_RUN_CODE:
+                        bar = frame.f_locals.get("i")
+                        warning_bars.append(
+                            bar if isinstance(bar, int) else None
+                        )
+                        break
+                    frame = frame.f_back
+                else:
+                    warning_bars.append(None)
+            finally:
+                del frame
+            return original_showwarning(*args, **kwargs)
+
+        warnings.showwarning = capture_warning
         try:
             backtest = Backtest(data.copy(deep=True), strategy, **kwargs)
         except Exception as exc:
-            return Outcome(None, exc, tuple(w.category.__name__ for w in recorded), "init")
+            return Outcome(
+                result=None,
+                error=exc,
+                warning_categories=tuple(
+                    w.category.__name__ for w in recorded
+                ),
+                error_stage="init",
+                warning_bars=tuple(warning_bars),
+            )
         try:
             result = backtest.run()
-            error, error_stage = None, None
+            error, error_stage, error_bar = None, None, None
         except Exception as exc:
             result, error, error_stage = None, exc, "run"
-    return Outcome(result, error, tuple(w.category.__name__ for w in recorded), error_stage)
+            error_bar = _exception_bar(exc)
+    return Outcome(
+        result, error,
+        tuple(w.category.__name__ for w in recorded),
+        error_stage, error_bar, tuple(warning_bars),
+    )
 
 
-def run_python(data, strategy, options=None):
-    return run_engine(data, strategy, options, engine="python")
+def run_python(data, strategy, options=None, *, warnings_as_errors=False):
+    return run_engine(
+        data, strategy, options, engine="python",
+        warnings_as_errors=warnings_as_errors,
+    )
 
 
 def compare_outcomes(expected, actual, *, unsupported_reason=None):
@@ -161,6 +221,10 @@ def compare_outcomes(expected, actual, *, unsupported_reason=None):
         f"warning categories/count differ: {expected.warning_categories} "
         f"!= {actual.warning_categories}"
     )
+    assert expected.warning_bars == actual.warning_bars, (
+        f"warning bars differ: {expected.warning_bars!r} "
+        f"!= {actual.warning_bars!r}"
+    )
 
     if expected.error is not None or actual.error is not None:
         assert expected.error is not None and actual.error is not None, (
@@ -172,6 +236,10 @@ def compare_outcomes(expected, actual, *, unsupported_reason=None):
         assert expected.error_stage == actual.error_stage, (
             f"exception stage differs: {expected.error_stage!r} "
             f"!= {actual.error_stage!r}"
+        )
+        assert expected.error_bar == actual.error_bar, (
+            f"exception bar differs: {expected.error_bar!r} "
+            f"!= {actual.error_bar!r}"
         )
         return "matched_exception"
 
@@ -216,6 +284,7 @@ def assert_equivalent(expected, actual, *, data=None, scenario="unknown",
                     previous_csv = previous.get("input_csv")
 
                 metadata = {
+                    "test_id": test_id,
                     "scenario": scenario,
                     "options": options if options is not None else {},
                     "strategy_params": (
@@ -671,6 +740,15 @@ def test_numeric_type_comparison_is_symmetric():
             compare_values(expected, actual)
 
 
+def test_boolean_type_mismatch_reports_path():
+    for expected, actual in ((True, 1), (1, True)):
+        with pytest.raises(
+            AssertionError,
+            match=r"result\.flag: boolean type differs",
+        ):
+            compare_values(expected, actual, path="result.flag")
+
+
 def test_exception_stage_comparison():
     construction_error = Outcome(error=ValueError("bad"), error_stage="init")
     execution_error = Outcome(error=ValueError("bad"), error_stage="run")
@@ -689,6 +767,170 @@ def test_exception_stage_comparison():
     ):
         with pytest.raises(AssertionError, match="exception stage differs"):
             compare_outcomes(expected, actual)
+
+
+def test_exception_bar_is_recorded_and_compared():
+    class FailsOnBar(Strategy):
+        def init(self):
+            pass
+
+        def next(self):
+            if len(self.data) - 1 == 3:
+                raise ValueError("failure at bar 3")
+
+    data = pd.DataFrame(
+        {
+            "Open": [100.] * 8,
+            "High": [101.] * 8,
+            "Low": [99.] * 8,
+            "Close": [100.] * 8,
+        },
+        index=pd.date_range("2024-01-01", periods=8),
+    )
+
+    expected = run_python(data, FailsOnBar)
+
+    assert isinstance(expected.error, ValueError)
+    assert expected.error_stage == "run"
+    assert expected.error_bar == 3
+    assert compare_outcomes(expected, expected) == "matched_exception"
+
+    different_bar = Outcome(
+        error=ValueError("failure at bar 4"),
+        error_stage="run",
+        error_bar=4,
+    )
+
+    with pytest.raises(AssertionError, match="exception bar differs"):
+        compare_outcomes(expected, different_bar)
+
+
+def test_warning_as_error_records_exception_bar():
+    class WarnsOnBar(Strategy):
+        def init(self):
+            pass
+
+        def next(self):
+            if len(self.data) - 1 == 3:
+                warnings.warn("warning at bar 3", UserWarning)
+
+    data = pd.DataFrame(
+        {
+            "Open": [100.] * 8,
+            "High": [101.] * 8,
+            "Low": [99.] * 8,
+            "Close": [100.] * 8,
+        },
+        index=pd.date_range("2024-01-01", periods=8),
+    )
+
+    normal = run_python(data, WarnsOnBar)
+    assert normal.error is None
+    assert normal.warning_categories == ("UserWarning",)
+
+    promoted = run_python(
+        data, WarnsOnBar, warnings_as_errors=True,
+    )
+    assert isinstance(promoted.error, UserWarning)
+    assert promoted.error_stage == "run"
+    assert promoted.error_bar == 3
+
+    assert compare_outcomes(promoted, promoted) == "matched_exception"
+
+    wrong_bar = Outcome(
+        error=UserWarning("warning at bar 4"),
+        error_stage="run",
+        error_bar=4,
+    )
+    with pytest.raises(AssertionError, match="exception bar differs"):
+        compare_outcomes(promoted, wrong_bar)
+
+
+def test_warning_bars_are_recorded_and_compared():
+    class WarnsTwice(Strategy):
+        def init(self):
+            pass
+
+        def next(self):
+            if len(self.data) - 1 in (2, 4):
+                warnings.warn("warning from strategy", UserWarning)
+
+    data = pd.DataFrame(
+        {
+            "Open": [100.] * 8,
+            "High": [101.] * 8,
+            "Low": [99.] * 8,
+            "Close": [100.] * 8,
+        },
+        index=pd.date_range("2024-01-01", periods=8),
+    )
+
+    expected = run_python(data, WarnsTwice)
+
+    assert expected.error is None
+    assert expected.warning_categories == ("UserWarning", "UserWarning")
+    assert expected.warning_bars == (2, 4)
+    assert compare_outcomes(expected, expected) == "matched"
+
+    wrong_bars = Outcome(
+        result=expected.result,
+        warning_categories=expected.warning_categories,
+        warning_bars=(2, 5),
+    )
+
+    with pytest.raises(AssertionError, match="warning bars differ"):
+        compare_outcomes(expected, wrong_bars)
+
+
+def test_warning_during_strategy_init_has_no_bar():
+    class WarnsInInit(Strategy):
+        def init(self):
+            warnings.warn("warning during init", UserWarning)
+
+        def next(self):
+            pass
+
+    data = pd.DataFrame(
+        {
+            "Open": [100.] * 5,
+            "High": [101.] * 5,
+            "Low": [99.] * 5,
+            "Close": [100.] * 5,
+        },
+        index=pd.date_range("2024-01-01", periods=5),
+    )
+
+    normal = run_python(data, WarnsInInit)
+    assert normal.error is None
+    assert normal.warning_categories == ("UserWarning",)
+    assert normal.warning_bars == (None,)
+
+    promoted = run_python(
+        data, WarnsInInit, warnings_as_errors=True,
+    )
+    assert isinstance(promoted.error, UserWarning)
+    assert promoted.error_stage == "run"
+    assert promoted.error_bar is None
+
+
+def test_warning_before_construction_failure_has_no_bar(monkeypatch):
+    class FailingBacktest(Backtest):
+        def __init__(self, *args, **kwargs):
+            warnings.warn("warning during construction", UserWarning)
+            raise ValueError("construction failed")
+
+    monkeypatch.setitem(
+        run_engine.__globals__, "Backtest", FailingBacktest
+    )
+
+    data = pd.DataFrame({"Close": [100.]})
+    outcome = run_python(data, NoOp)
+
+    assert isinstance(outcome.error, ValueError)
+    assert outcome.error_stage == "init"
+    assert outcome.error_bar is None
+    assert outcome.warning_categories == ("UserWarning",)
+    assert outcome.warning_bars == (None,)
 
 
 def test_failure_artifacts_are_unique_and_reproducible(tmp_path, monkeypatch):
@@ -741,11 +983,16 @@ def test_failure_artifacts_are_unique_and_reproducible(tmp_path, monkeypatch):
     for path in metadata_files:
         metadata = json.loads(path.read_text())
         if metadata["scenario"] == "CallableCommission":
+            assert "test_failure_artifacts_are_unique_and_reproducible" in metadata["test_id"]
             assert metadata["seed"] == 20261125
             assert metadata["hypothesis_settings"]["max_examples"] == 25
             assert metadata["strategy_params"]["period"] == 10
             assert metadata["reproduce_failure"] == "example-blob"
             assert "commission" in metadata["options"]
+        else:
+            assert metadata["test_id"] == (
+                "backtesting/test/test_differential.py::other_test (call)"
+            )
         assert Path(tmp_path / metadata["input_csv"]).exists()
 
 
@@ -804,7 +1051,7 @@ def test_artifact_write_failure_preserves_assertion(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "write_text", fail_write)
 
-    with pytest.raises(AssertionError, match="result"):
+    with pytest.raises(AssertionError, match="result") as exc_info:
         assert_equivalent(
             Outcome(result=1.0),
             Outcome(result=2.0),
@@ -812,6 +1059,11 @@ def test_artifact_write_failure_preserves_assertion(tmp_path, monkeypatch):
             scenario="DiskFailure",
             artifact_dir=tmp_path,
         )
+
+    assert any(
+        "could not be saved" in note
+        for note in getattr(exc_info.value, "__notes__", ())
+    )
 
 
 @pytest.mark.parametrize(
