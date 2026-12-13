@@ -585,6 +585,104 @@ class TestNativeOrderMatching(unittest.TestCase):
                     Backtest(data, StaleTP, engine=engine).run(observations=observations)
                 self.assertEqual(observations, [(2, (110,)), (3, (110,))])
 
+    def test_issue23_unusual_ohlc_exact_oracle_replay(self):
+        from backtesting.test._test import TestIssue23Oracle
+
+        oracle = TestIssue23Oracle()
+        oracle.setUp()
+        swap = {'High': 'Low', 'Low': 'High'}
+        cases = (
+            oracle.data.rename(columns=swap),
+            (-oracle.data).rename(columns=swap),
+        )
+        for data in cases:
+            with self.subTest(negative=bool((data.Close < 0).all())):
+                expected = Backtest(data, NoOp, engine='python').run()
+                actual = Backtest(data, NoOp, engine='rust').run()
+                self.assertEqual(expected['# Trades'], 0)
+                self.assertEqual(actual['# Trades'], 0)
+                assert_frame_equal(actual['_trades'], expected['_trades'])
+
+    def test_issue23_fractional_units_normal_mode_exact_oracle_replay(self):
+        from backtesting.test._test import SHORT_DATA, _FractionalUnitSizeStrategy
+
+        for engine in ('python', 'rust'):
+            with self.subTest(engine=engine):
+                with self.assertRaisesRegex(AssertionError, 'size must be'):
+                    Backtest(
+                        SHORT_DATA, _FractionalUnitSizeStrategy,
+                        engine=engine,
+                    ).run()
+
+    def test_issue23_stale_reference_errors_exact_oracle_replay(self):
+        from backtesting.test._test import TestIssue23Oracle, _StaleReferenceStrategy
+
+        oracle = TestIssue23Oracle()
+        oracle.setUp()
+
+        for operation in ('cancel', 'sl'):
+            for engine in ('python', 'rust'):
+                with self.subTest(operation=operation, engine=engine):
+                    try:
+                        Backtest(
+                            oracle.data, _StaleReferenceStrategy, engine=engine,
+                        ).run(operation=operation)
+                    except ValueError as exc:
+                        self.assertIn('list.remove', str(exc))
+                        tb = exc.__traceback__
+                    else:
+                        self.fail('Expected ValueError')
+
+                    bars = []
+                    while tb:
+                        frame = tb.tb_frame
+                        if (frame.f_code.co_name == 'next'
+                                and isinstance(frame.f_locals.get('self'),
+                                               _StaleReferenceStrategy)):
+                            bars.append(len(frame.f_locals['self'].data) - 1)
+                        tb = tb.tb_next
+                    self.assertEqual(bars, [7])
+
+    def test_issue23_stale_tp_exact_oracle_replay(self):
+        from backtesting.test._test import TestIssue23Oracle, _StaleReferenceStrategy
+
+        oracle = TestIssue23Oracle()
+        oracle.setUp()
+        delayed = oracle.data.copy()
+        delayed.iloc[11] = [109., 110., 108., 109.]
+
+        for engine in ('python', 'rust'):
+            with self.subTest(engine=engine):
+                for bars in (8, 9, 10, 11):
+                    with self.subTest(bars=bars):
+                        result = Backtest(
+                            delayed.iloc[:bars], _StaleReferenceStrategy,
+                            engine=engine,
+                        ).run(operation='tp', tp_price=110.)
+                        strategy = result['_strategy']
+                        self.assertEqual(result['# Trades'], 1)
+                        self.assertEqual([o.limit for o in strategy.orders], [110.])
+                        self.assertIs(strategy.orders[0].parent_trade,
+                                      strategy.closed_trades[0])
+
+                for data, bars, tp in (
+                    (oracle.data, 9, 90.),
+                    (delayed, 12, 110.),
+                ):
+                    with self.subTest(bars=bars, tp=tp):
+                        with self.assertRaises(AssertionError):
+                            Backtest(
+                                data.iloc[:bars], _StaleReferenceStrategy,
+                                engine=engine,
+                            ).run(operation='tp', tp_price=tp)
+
+                result = Backtest(
+                    oracle.data, _StaleReferenceStrategy, engine=engine,
+                ).run(operation='tp', tp_price=110.)
+                self.assertEqual(result['# Trades'], 1)
+                self.assertEqual(
+                    [o.limit for o in result['_strategy'].orders], [110.])
+
     def test_conditional_entry_bracket_boundary_reprocessing_and_warning(self):
         class Entry(ObserveOrders):
             side = 'buy'
