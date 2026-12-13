@@ -1,8 +1,8 @@
 # Test Strategy Document（初稿）
 
-> **狀態：初稿（#68）。** 定稿與全組 review 由 #43 追蹤。標示「待補」的部分依賴尚未完成的 issue，列在[第 6 節](#6-待補項目)。
+> **狀態：初稿（#68），2026-12-13 更新。** 定稿與全組 review 由 #43 追蹤。標示「待補」的部分依賴尚未完成的 issue，列在[第 6 節](#6-待補項目)。
 > 第 2 節的風險等級是初步評估，需要全組確認。
-> 第 5.2 節的測試數與覆蓋率以 `master` 的 `409234e`（已合併 PR #54、#55、#56、#70、#71）為準。之後 PR #69（已知 bug 的重現測試）與 PR #62（#23 的例外相容性）也已合併；PR #64、#65、#66 仍在審查中。
+> 2026-12-13 的更新只同步已合併的 PR 與已關閉的 issue（到 PR #101 為止），並補上目前 `master` 的測試數與 CI 覆蓋率；mutation score 與 cargo-mutants 沒有重新量測，各自保留原本註明的 commit。
 
 > **2026-12-08 原生引擎補充：** 原生引擎的範圍、來源提交、已驗證證據與限制詳見[原生引擎報告材料](native-engine-evidence.md)。本補充保留上述歷史日期口徑，不更新本文件的歷史覆蓋率或 mutation score。
 
@@ -16,7 +16,7 @@
 
 本專題把 backtesting.py v0.6.6 的回測核心改用 Rust 實作。移到 Rust 的是 `_Broker` 的訂單撮合、部位管理，以及現金、保證金、手續費、損益的計算。`Order`、`Trade`、`Position` 保留為 Python 物件，改成向原生核心查詢狀態。策略介面、逐根迴圈、資料處理與績效統計都留在 Python（`architecture.md` 第 6 節）。
 
-Mutation testing 與差分測試的範圍是 `backtesting/backtesting.py` 中的 `_Broker`、`Order`、`Trade`、`Position` 四個類別，以下稱為「引擎範圍」。
+Mutation testing 與差分測試的範圍是 `backtesting/backtesting.py` 中的 `_Broker`、`Order`、`Trade`、`Position` 四個類別，加上 PR #64 從 `_Broker.__init__` 抽出的 `_commission_rates()`，以下稱為「引擎範圍」。
 
 ### 1.2 測試目標
 
@@ -27,10 +27,10 @@ Mutation testing 與差分測試的範圍是 `backtesting/backtesting.py` 中的
 
 ### 1.3 Test oracle
 
-Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述的行為，也不是我們認為正確的行為。引擎範圍的四個類別與 tag `0.6.6` 相同（只差一處型別註記），所以在撮合與帳務上，oracle 就是 v0.6.6。這個選擇有兩個後果：
+Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述的行為，也不是我們認為正確的行為。引擎範圍的撮合與帳務邏輯與 tag `0.6.6` 相同。差異只有型別註記、把手續費檢查抽成 `_commission_rates()`（PR #64），以及為了讓 Rust 的代理物件覆寫而改讀公開屬性，都不改變行為。所以在撮合與帳務上，oracle 就是 v0.6.6。這個選擇有兩個後果：
 
 - 原版看起來像缺陷的行為（`architecture.md` 第 5 節的十項），原生引擎預設要重現，不能順手修好。
-- 程式碼審查找到的 13 個原版 bug 都在引擎範圍之外。兩個引擎共用這些 Python 程式，所以修正它們不會讓兩個引擎不一致。#15、#21、#22 會修正並送給上游，其餘 10 個只補重現測試、不修正（#52）。只有改到引擎範圍或例外行為（#23）時，才需要記錄 oracle 改用的版本。
+- 程式碼審查找到的 13 個原版 bug 都在引擎範圍之外。兩個引擎共用這些 Python 程式，所以修正它們不會讓兩個引擎不一致。#15、#21、#22 已修正（PR #83、#57、#71），其餘 10 個只補 `expectedFailure` 的重現測試、不修正（#52；PR #69、#82）。修正送上游的進度在期末報告說明（#51；#15 由 #87 追蹤）。只有改到引擎範圍或例外行為（#23）時，才需要記錄 oracle 改用的版本。
 
 ### 1.4 測試層級
 
@@ -38,9 +38,9 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 |---|---|---|---|
 | 單元與回歸測試 | Python 引擎 | `unittest`（`backtesting/test/_test.py`） | 既有行為有沒有被改壞 |
 | 測試品質評估 | 上述測試本身 | 覆蓋率、mutation testing | 測試夠不夠強 |
-| 原生引擎的對照測試 | Rust 引擎 | `backtesting/test/test_native.py`，CI 的 `native-build` 與 `coverage` | 每一批實作的固定案例是否與 Python 引擎相同 |
-| 差分測試 | Rust 引擎對 Python 引擎 | Hypothesis 產生輸入，逐項比對輸出 | 兩個引擎在大量輸入下是否一致 |
-| Fuzzing | Rust 引擎 | cargo-fuzz | 原生層會不會 panic 或違反不變量 |
+| 原生引擎的對照測試 | Rust 引擎 | `backtesting/test/test_native.py`（固定案例）與 `test_native_random.py`（可逐案重放的隨機策略，PR #103），CI 的 `native-build`；`coverage` 也執行 `test_native.py` | 每一批實作的固定案例是否與 Python 引擎相同 |
+| 差分測試 | Rust 引擎對 Python 引擎 | Hypothesis 產生輸入，逐項比對輸出（`test_differential.py`，CI 的 `differential`） | 兩個引擎在大量輸入下是否一致 |
+| Fuzzing | Rust 引擎 | cargo-fuzz（CI 的 `fuzz-smoke`） | 原生層會不會 panic 或違反不變量 |
 
 ### 1.5 名詞
 
@@ -83,28 +83,28 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 | # | 風險 | 來源 | 可能性 | 影響 | 優先度 | 對應的測試手段 |
 |---|---|---|---|---|---|---|
 | R1 | 訂單佇列順序錯誤：SL 與平倉單應插在最前，其餘在尾端 | 3.1 | 高 | 高 | 高 | 差分測試（#45）；B4 |
-| R2 | 同一根同時觸發 stop 與 limit 的悲觀假設，或 SL 與 TP 的先後不一致。悲觀判定只是第一輪擱置：同根若有重跑，被擱置的 stop-limit 會在同根以一般限價單成交（R3） | 3.2、3.1 | 高 | 高 | 高 | 差分測試產生同根觸發多個價位的行情（#45）；同根有、無其他訂單觸發重跑的成對固定案例（#45、#47）；B3、B4 |
-| R3 | 同根重跑的條件或範圍不一致。重跑的是整個佇列，不只是觸發重跑的那筆單的 SL／TP：同根另一筆帶 SL／TP 的市價單觸發重跑時，第一輪被擱置的 stop-limit 與已發出 `UserWarning` 的 SL／TP 都會在同根成交 | 3.4；第 5 節第 3 項 | 高 | 高 | 高 | 差分測試（#45）；同根有、無其他訂單觸發重跑的成對固定案例（#45、#47）；B3、B5 |
+| R2 | 同一根同時觸發 stop 與 limit 的悲觀假設，或 SL 與 TP 的先後不一致。悲觀判定只是第一輪擱置：同根若有重跑，被擱置的 stop-limit 會在同根以一般限價單成交（R3） | 3.2、3.1 | 高 | 高 | 高 | 差分測試產生同根觸發多個價位的行情（#45）；同根有、無其他訂單觸發重跑的成對固定案例：`test_native.py` 的 `test_gap_stop_limit_waits_on_first_pass`、`test_same_bar_rerun_fills_the_cleared_stop_limit`（PR #74）；B3、B4 |
+| R3 | 同根重跑的條件或範圍不一致。重跑的是整個佇列，不只是觸發重跑的那筆單的 SL／TP：同根另一筆帶 SL／TP 的市價單觸發重跑時，第一輪被擱置的 stop-limit 與已發出 `UserWarning` 的 SL／TP 都會在同根成交 | 3.4；第 5 節第 3 項 | 高 | 高 | 高 | 差分測試（#45）；同根有、無其他訂單觸發重跑的成對固定案例：`test_warned_limit_stop_loss_waits_without_a_rerun`、`test_warned_limit_stop_loss_can_fill_on_the_same_bar_rerun`（PR #74）；B3、B5 |
 | R4 | 比例下單換算的單位數差 1：換算在成交時進行，且受手續費與取整影響 | 4.3；第 5 節第 4、7 項 | 高 | 高 | 高 | 差分測試（#46）；B7、B8 |
 | R5 | FIFO 平倉與保證金檢查的先後順序不一致 | 4.1、4.3；第 5 節第 6 項 | 高 | 高 | 高 | 差分測試（#46） |
 | R6 | 破產處理不一致：原版在走訪時修改容器，只平掉一半的交易 | 4.4；第 5 節第 2 項 | 高 | 高 | 高 | 差分測試（#46）；B10 |
 | R7 | `exclusive_orders` 取消訂單時漏掉一部分 | 第 5 節第 1 項 | 高 | 高 | 高 | 差分測試（#46）。PR #54 的測試只涵蓋正常取消，沒有涵蓋漏取消的情況 |
 | R8 | 成交價落在當根價格範圍之外：跳空時的 stop-limit，以及 `trade_on_close` 下的 stop-market | 3.3；第 5 節第 10 項 | 高 | 高 | 高 | 差分測試（#45、#46）；B16、B17。既有的 `test_stop_limit_order_price_is_stop_price` 只涵蓋成交價在當根範圍內的情況 |
 | R9 | `trade_on_close` 的成交價與紀錄的 bar 不一致 | 3.3；第 5 節第 8 項 | 中 | 高 | 中 | 既有測試 `test_trade_on_close_closes_trades_on_close`；PR #56 的 `test_broker_params`；差分測試（#46） |
-| R10 | 收尾（`finalize_trades`）的成交價與最後一根下的單處理不一致 | 2；第 5 節第 8、9 項 | 中 | 高 | 中 | PR #64 已有最後一根下單的固定對照案例，待合併；正式的差分驗收在 #47；B15 |
+| R10 | 收尾（`finalize_trades`）的成交價與最後一根下的單處理不一致 | 2；第 5 節第 8、9 項 | 中 | 高 | 中 | `test_market_orders_match_python`（PR #64）有最後一根下單的固定對照案例；正式的差分驗收在 #47；B15 |
 | R11 | 手續費的計算時機或統計方式不一致：開倉與平倉各收一次，部分平倉會重複統計 | 4.2；第 5 節第 5 項 | 中 | 高 | 中 | 差分測試比對現金與 `Commissions [$]`（#44、#46） |
 | R12 | 部分平倉時，SL／TP 單的數量沒有跟著縮小 | 4.1；`mutation-0.6.6.md` | 中 | 高 | 中 | Python 引擎：`test_partial_close_shrinks_sl_tp_orders`（#77），殺死 `_reduce_trade` 的 mutant 15–18、22、23；差分測試（#46） |
 | R13 | 只有一個方向寫錯：多方有測試，對應的空方分支沒有 | `coverage-gaps-0.6.6.md` | 中 | 高 | 中 | PR #54、#55 的空方測試；差分測試產生多空兩個方向 |
-| R14 | 價格參數為 `0` 時，撮合把該條件當成「未設定」，但待處理單仍讀得到原值：`buy(limit=0)`、`stop=0`、`sl=0` 都成交為一般市價單；`buy(stop=0, limit=99)` 排隊時 `order.stop == 0`，並照限價單的規則撮合。`trade.sl = 0` 則會丟 `AssertionError`。原生層用可空型別表示時容易不一致 | `backtesting.py` 的 `new_order`、`_process_orders` | 中 | 高 | 中 | 待補；差分測試的輸入要包含 `0`。#45 支援後，#47 要同時比對待處理訂單的屬性與成交結果 |
-| R15 | `tag` 沒有傳到平倉單與 SL／TP 單 | `mutation-0.6.6.md` | 中 | 高 | 中 | 這些 mutant 不會改變交易紀錄的 `Tag`，要比對待處理訂單的 `tag` 才看得出來（R31）。Python 引擎由 #77 的 `test_contingent_and_close_orders_carry_the_trade_tag` 比對 SL、TP 與平倉單的 `tag`，殺死原本存活的 4 個 mutant。平倉單的 `tag` 在 PR #64 已有固定對照案例，待合併；SL／TP 單的 `tag` 案例待 #45；正式的差分驗收在 #47 |
+| R14 | 價格參數為 `0` 時，撮合把該條件當成「未設定」，但待處理單仍讀得到原值：`buy(limit=0)`、`stop=0`、`sl=0` 都成交為一般市價單；`buy(stop=0, limit=99)` 排隊時 `order.stop == 0`，並照限價單的規則撮合。`trade.sl = 0` 則會丟 `AssertionError`。原生層用可空型別表示時容易不一致 | `backtesting.py` 的 `new_order`、`_process_orders` | 中 | 高 | 中 | `test_zero_order_prices_keep_python_scalar_types`（PR #90）比對兩個引擎的待處理單讀到的 `0`，包含型別與正負號；`test_cancel_and_replace_contingent_orders`（PR #74）用 `stop=0, sl=0` 下單並比對成交結果。`test_native_random.py` 的產生器不刻意產生零價，這個類別靠固定案例涵蓋 |
+| R15 | `tag` 沒有傳到平倉單與 SL／TP 單 | `mutation-0.6.6.md` | 中 | 高 | 中 | 這些 mutant 不會改變交易紀錄的 `Tag`，要比對待處理訂單的 `tag` 才看得出來（R31）。Python 引擎由 #77 的 `test_contingent_and_close_orders_carry_the_trade_tag` 比對 SL、TP 與平倉單的 `tag`，殺死原本存活的 4 個 mutant。Rust 的固定對照案例：平倉單的 `tag` 在 `test_market_orders_match_python`（PR #64），TP 單的 `tag` 在 `test_cancel_and_replace_contingent_orders`（PR #74）；正式的差分驗收在 #47 |
 | R16 | 原生引擎對不支援的設定沒有拒絕，而是靜默產生不同結果 | 7.5 | 中 | 高 | 中 | 既有測試 `test_unsupported_settings_fail_before_strategy_init`；#23 決定以專用的 `backtesting.UnsupportedEngineFeatureError` 拒絕（`architecture.md` 6.6） |
-| R17 | 浮點數的微小差異被放大成離散差異：比例下單取整後差 1 單位、回撤期間長度改變 | #24；PR #65 的 review | 中 | 高 | 中 | 規格需要明訂衍生欄位的處理方式（待 #24）；交易數量、成交 bar 等離散欄位一律精確比較，不能因為上游的浮點數在容忍範圍內就放過；B8 |
-| R18 | 浮點數運算順序不同，造成最後幾位數的差異 | #24 | 高 | 中 | 中 | 差分測試的誤差容忍（PR #65，待 #24 定案） |
+| R17 | 浮點數的微小差異被放大成離散差異：比例下單取整後差 1 單位、回撤期間長度改變 | #24；PR #65 的 review | 中 | 高 | 中 | 規格已明訂（`differential-testing.md` 2.2，PR #65、#100）：回撤期間這類時間與日期型的衍生指標精確比較，不套用浮點容忍；交易數量、成交 bar 等離散欄位一律精確比較，不能因為上游的浮點數在容忍範圍內就放過；B8 |
+| R18 | 浮點數運算順序不同，造成最後幾位數的差異 | #24 | 高 | 中 | 中 | 依欄位設定的誤差容忍（`differential-testing.md` 第 2 節；PR #65 提出，PR #100 定案） |
 | R19 | 保證金不足時的通知方式不一致：原版取消訂單並發出 `UserWarning`，不丟例外。原生引擎改丟例外會報錯，漏發 warning 則只影響訊息。訂單該不該取消、取消後的交易紀錄是否相同，屬於 R4、R5 | 4.3 | 中 | 中 | 低 | 既有測試（`test_gh_521`、`test_absolute_size_order_warns_on_insufficient_margin`）；PR #54 補上比例單的情況；差分測試比對 warning 的類別與次數 |
-| R20 | Warning 被設定成錯誤時的行為不一致：warning 會在撮合途中變成例外並中止回測，原生層要原樣傳回 | 6.4、7.2 | 中 | 中 | 低 | 差分測試在一般與「warning 視為錯誤」兩種設定下比對（待 #24） |
-| R21 | 失效參照與無效輸入的例外行為不一致，例如對已平倉的交易設 SL | 6.6 | 中 | 中 | 低 | 例外相容性基準（#23）：PR #62 合併的 `TestIssue23Oracle` 有 8 個 Python 固定案例，納入 #47 的差分測試，比對例外類型與發生時機 |
-| R22 | 包裝物件的身分與狀態不一致：策略跨 K 棒保留的 `Order`、`Trade` 參考，在原生引擎下不是同一個物件，或讀到過期的狀態 | 6.3 | 中 | 高 | 中 | PR #64 已有跨 K 棒 `Trade` 身分的固定對照案例，待合併；差分測試的策略要保留並重複讀取這些參考（#47） |
-| R23 | 原生層回呼 Python 時仍持有可變借用，特定的呼叫順序下會 panic | 6.4 | 中 | 中 | 低 | 案例要走實際會從 Rust 回呼 Python 的路徑：例如撮合發出 warning 時，由自訂的 warning handler 讀取 `strategy.orders`，並確認流程能正確完成。一般在策略的 `next()` 內讀寫代理物件，未必會觸發可變借用的重入。Fuzzing 不經過 Python，測不到這一項 |
+| R20 | Warning 被設定成錯誤時的行為不一致：warning 會在撮合途中變成例外並中止回測，原生層要原樣傳回 | 6.4、7.2 | 中 | 中 | 低 | 差分測試在一般與「warning 視為錯誤」兩種設定下比對：規格在 `differential-testing.md` 2.1，框架由 PR #101 的 `warnings_as_errors` 實作（#88）。兩個引擎的固定對照案例是 `test_warning_handler_observes_current_queue_and_can_cancel`（PR #74） |
+| R21 | 失效參照與無效輸入的例外行為不一致，例如對已平倉的交易設 SL | 6.6 | 中 | 中 | 低 | 例外相容性基準（#23）：PR #62 合併的 `TestIssue23Oracle` 有 8 個 Python 固定案例。PR #86 在 `test_native.py` 加入原始輸入的重播（`test_issue23_*`）：7 項兩個引擎一致，`python -O` 的非整數單位是已知差異（R28）。逐項對照在 [`issue-47-differential-validation.md`](issue-47-differential-validation.md) |
+| R22 | 包裝物件的身分與狀態不一致：策略跨 K 棒保留的 `Order`、`Trade` 參考，在原生引擎下不是同一個物件，或讀到過期的狀態 | 6.3 | 中 | 高 | 中 | `test_market_orders_match_python`（PR #64）有跨 K 棒 `Trade` 身分的固定對照案例；差分測試的策略要保留並重複讀取這些參考（#47） |
+| R23 | 原生層回呼 Python 時仍持有可變借用，特定的呼叫順序下會 panic | 6.4 | 中 | 中 | 低 | 案例要走實際會從 Rust 回呼 Python 的路徑：例如撮合發出 warning 時，由自訂的 warning handler 讀取 `strategy.orders`，並確認流程能正確完成。一般在策略的 `next()` 內讀寫代理物件，未必會觸發可變借用的重入。Fuzzing 不經過 Python，測不到這一項。已有的案例：SL 的 warning 是 `test_warning_handler_observes_current_queue_and_can_cancel`（PR #74），保證金不足的 warning 是 `test_funding_warnings_preserve_observable_queue_until_delivery`（PR #91） |
 
 ### 2.3 Oracle 與既有程式的風險
 
@@ -114,7 +114,7 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 | R25 | 指標放在 list 或 dict 時洩漏未來資料，回測結果偏好但不報錯 | #14 | 低 | 高 | 低 | 重現測試；差分測試的策略不產生這種寫法 |
 | R26 | 非 datetime index 的處理在 #21 修正後已和 v0.6.6 不同，例如 `TimedeltaIndex` 會丟 `ValueError` | #21、PR #57 | 低 | 中 | 低 | Hypothesis 的輸入先限定 `DatetimeIndex` |
 | R27 | `optimize()` 搭配 `RangeIndex` 丟 `TypeError: buffer is too small` | 上游 issue 1237 | 高 | 中 | 中 | 基準版本不含上游修正，差分測試避開這個情境 |
-| R28 | 輸入驗證用 `assert`，`python -O` 下會被略過，例如 `size=2.5` 被接受 | #23 | 低 | 中 | 低 | #23 決定列為已知差異：`-O` 下 Python 成交 2 單位，Rust broker 在提交時丟 `ValueError`（`architecture.md` 6.6） |
+| R28 | 輸入驗證用 `assert`，`python -O` 下會被略過，例如 `size=2.5` 被接受 | #23 | 低 | 中 | 低 | #23 決定列為已知差異：`-O` 下 Python 成交 2 單位，Rust broker 在提交時丟 `ValueError`（`architecture.md` 6.6）。#47 的驗收紀錄已重現這個差異，沒有計入通過案例 |
 
 其餘的 bug（#15–#20、#22、#35–#38）分布在 `lib.py`、`_stats.py`、`_util.py`、`_plotting.py` 與 `optimize()`，處理方式見各 issue。
 
@@ -123,8 +123,8 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 | # | 風險 | 來源 | 可能性 | 影響 | 優先度 | 處理方式 |
 |---|---|---|---|---|---|---|
 | R29 | 覆蓋率高但測試沒有驗證結果：`_process_orders` 只有一個分支未覆蓋，但 `test_run` 等測試沒有斷言 | `coverage-gaps-0.6.6.md`、#27 | 高 | 高 | 高 | 用 mutation testing 衡量斷言的強度；補上斷言（PR #56） |
-| R30 | 差分測試的輸入產生器涵蓋不到關鍵情境，例如沒有跳空、SL／TP 從未觸發 | PR #66 的 review | 高 | 高 | 高 | 規格訂出具體的輸入範圍（#24）。產生器本身也要測（#40）：跳空、SL／TP 觸發、保證金不足、第 4 節的價格相等邊界等情境，要確認產生器產生得出來；產生機率太低的情境改用固定案例。PR #66 目前只檢查了雙向跳空；它的 SL／TP 固定案例驗證的是 Python 引擎的成交價，不是產生器涵蓋了什麼。用 cargo-mutants 衡量差分測試的強度（#49），但這只說明測試抓不抓得到 Rust 的改動，不能取代產生器的覆蓋檢查 |
-| R31 | 差分測試只比對最終結果，看不到待處理訂單與未平倉交易 | PR #65 的 review | 中 | 高 | 中 | #24 定義逐根觀察的欄位；#40 實作逐根擷取與比對；#47 用它逐批驗證 Rust 引擎。PR #66 目前比對的是 `run()` 回傳的結果，逐根的部分只有 `_equity_curve`，還沒有待處理訂單與未平倉交易 |
+| R30 | 差分測試的輸入產生器涵蓋不到關鍵情境，例如沒有跳空、SL／TP 從未觸發 | PR #66 的 review | 高 | 高 | 高 | 規格訂出具體的輸入範圍（#24）。產生器本身也要測（#40）：跳空、SL／TP 觸發、保證金不足、第 4 節的價格相等邊界等情境，要確認產生器產生得出來；產生機率太低的情境改用固定案例。`test_differential.py` 目前只檢查了雙向跳空（`test_ohlc_generator_can_produce_gaps`）；它的 SL／TP 固定案例驗證的是 Python 引擎的成交價，不是產生器涵蓋了什麼。`test_native_random.py`（PR #103）則斷言隨機策略確實走到空單、保證金不足的 warning、部分平倉與破產四條路徑。用 cargo-mutants 衡量差分測試的強度（#49），但這只說明測試抓不抓得到 Rust 的改動，不能取代產生器的覆蓋檢查 |
+| R31 | 差分測試只比對最終結果，看不到待處理訂單與未平倉交易 | PR #65 的 review | 中 | 高 | 中 | #24 定義逐根觀察的欄位（`differential-testing.md` 2.1）。`test_differential.py` 的框架比對的仍是 `run()` 回傳的結果，逐根的部分只有 `_equity_curve`。逐根的現金、equity、可用保證金、待處理訂單與部位，改由 `test_native.py` 的 `AccountingProgram`（PR #91）與 `test_native_random.py`（PR #103）在 `Strategy.next()` 內記錄並比對 |
 | R32 | mutmut 不會 mutate 有 decorator 的函式，`Position.size`、`Trade.pl`、`_Broker.equity` 等不在分數內 | `mutation-0.6.6.md` | 高 | 中 | 中 | 報告中明確說明量測範圍；這些 property 由差分測試驗證 |
 | R33 | 覆蓋率的量測值不穩定：Linux 上 worker 的資料可能遺失，基準量測為 92.18% 或 93.02% | `coverage-gaps-0.6.6.md` | 高 | 低 | 低 | CI 的門檻設為 92%，不以單次量測值下結論 |
 | R34 | 以 CPU 時間為門檻的測試在機器忙碌時誤報 | #26 | 中 | 低 | 低 | 移出 required check，改由獨立的 `timing` job 執行 |
@@ -232,8 +232,8 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 | B12 | `portion` 的範圍 | `0`、`1`、大於 1 | `0 < portion <= 1`，否則 `AssertionError` | `test_b12_portion_outside_zero_to_one_raises`（`Trade.close` 與 `Position.close`），殺死 `Trade.close` 的 mutant 3、5 |
 | B13 | 初始資金與保證金 | `cash == 0`；`margin == 0`、`margin == 1`、`margin > 1` | `cash > 0`；`0 < margin <= 1` | `test_b13_cash_and_margin_bounds`（`cash` 為 0、負數、0.5；`margin` 為 0、1、1.01、1e-6），殺死 `_Broker.__init__` 的 mutant 1、2、4、6 |
 | B14 | 第一根可交易的 K 棒 | `1 + 指標 warmup` | 從這一根開始呼叫 `next()` | `test_b14_first_next_call_follows_indicator_warmup`：SMA(5) 的第一次 `next()` 在 bar 5，且前一根已有值，warmup 少算 1 根會失敗。`_indicator_warmup_nbars` 在 `_util.py`，不在 mutation testing 的範圍 |
-| B15 | 最後一根 K 棒 | 在最後一根下單 | `finalize_trades=True` 時以最後一根開盤成交，但不進 `_trades` | Python 引擎：`test_b15_order_on_last_bar_fills_at_its_open_outside_trades`。Rust 的固定對照案例在 PR #64，正式的差分驗收在 #47 |
-| B16 | `trade_on_close` 下的 stop-market | 前一根收盤已經越過 stop；或前一根收盤還沒越過、當根開盤跳空越過 stop | 以 `max(前一根收盤, stop)` 成交（空單為 `min`），不是開盤價；成交價可能在當根範圍之外，成交 bar 仍是當根。例：前收 100、`stop=105`、當根開盤 110，成交價是 105 | `test_b16_trade_on_close_stop_market_fills_from_previous_close`（前一根收盤低於、高於 stop，以及空單）。Rust 引擎在 #46 支援 `trade_on_close` 後，差分測試要涵蓋 |
+| B15 | 最後一根 K 棒 | 在最後一根下單 | `finalize_trades=True` 時以最後一根開盤成交，但不進 `_trades` | Python 引擎：`test_b15_order_on_last_bar_fills_at_its_open_outside_trades`。Rust 的固定對照案例是 `test_market_orders_match_python`（PR #64），正式的差分驗收在 #47 |
+| B16 | `trade_on_close` 下的 stop-market | 前一根收盤已經越過 stop；或前一根收盤還沒越過、當根開盤跳空越過 stop | 以 `max(前一根收盤, stop)` 成交（空單為 `min`），不是開盤價；成交價可能在當根範圍之外，成交 bar 仍是當根。例：前收 100、`stop=105`、當根開盤 110，成交價是 105 | `test_b16_trade_on_close_stop_market_fills_from_previous_close`（前一根收盤低於、高於 stop，以及空單）。Rust 的固定對照案例是 `test_trade_on_close_stop_and_contingent_prices`（PR #91） |
 | B17 | 跳空時的 stop-limit | 開盤已經越過 stop | 當根也碰到 limit 時，還要通過悲觀判定（多單 `limit > stop`，空單 `limit < stop`）才以 `min(stop, limit)` 成交（空單為 `max`），成交價可能在當根範圍之外。沒通過時第一輪擱置：多單 `stop=105, limit=104`，當根 `Open=110, High=112, Low=103`，兩個價位都觸發，但留下 `stop=None, limit=104` 的待處理單（同根有重跑時的行為見 B3）。沒碰到 limit 也留在佇列 | 成交價在當根範圍內：`test_stop_limit_order_price_is_stop_price`。跳空：`test_b17_stop_limit_after_a_gap`（通過悲觀判定、成交價在範圍外，多空；沒通過；limit 沒碰到） |
 | B18 | `commission` 的範圍 | 比例 `-0.1`、`0.1`；固定金額 `0` | `-0.1` 與固定金額 `0` 可接受；`0.1` 為 `AssertionError` | `test_b18_relative_commission_bounds`，殺死 `_commission_rates` 的 mutant 10–13。PR #64 把這個檢查從 `_Broker.__init__` 抽成 `_commission_rates()`（原本的 mutant 20–23）；固定金額 `0` 是預設值，已涵蓋 |
 | B19 | 指派 `trade.sl`、`trade.tp` 的價格 | `0`、無限大 | `0 < 價格 < ∞`，否則 `AssertionError` | `test_invalid_trade_sl_tp_raises`（`0`、負數、無限大），殺死 `Trade.__set_contingent` 的 mutant 9、10 |
@@ -246,7 +246,7 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 
 同一個檢查在多單這一側早就有測試，覆蓋率是滿的，但對應的 mutant 25、28 到現在仍然存活，因為既有的測試只用了明顯不合法的值，沒有測相等的情況。這說明邊界值要逐一明確地測，「這一行有執行到」並不夠。#77 補上多單的相等案例後，25、28 都被殺死。
 
-**B8 是原生引擎容易移植錯的邊界。** 比例下單換算單位時，Python 用的是浮點數的 `//`。資金 10,000、`size=.0001`、價格 0.1 時，可用金額是 1.0，`1.0 / .1` 等於 10.0，但 `1.0 // .1` 是 9.0：`//` 對兩個 double 的精確商（略小於 10）取 floor，而 `/` 先四捨五入到 10.0。`test_b8_relative_size_uses_floor_division` 記錄 oracle 買到 9 單位。Rust 若寫成 `(a / b).floor()` 會得到 10 單位，差分測試要涵蓋這類輸入（#46、#47）。
+**B8 是原生引擎容易移植錯的邊界。** 比例下單換算單位時，Python 用的是浮點數的 `//`。資金 10,000、`size=.0001`、價格 0.1 時，可用金額是 1.0，`1.0 / .1` 等於 10.0，但 `1.0 // .1` 是 9.0：`//` 對兩個 double 的精確商（略小於 10）取 floor，而 `/` 先四捨五入到 10.0。`test_b8_relative_size_uses_floor_division` 記錄 oracle 買到 9 單位。Rust 若寫成 `(a / b).floor()` 會得到 10 單位。`test_native.py` 的 `test_fractional_size_includes_fixed_fee_and_float_floor_division`（PR #91）用同樣會落在 9 單位的輸入比對兩個引擎。
 
 ## 5. Test case design
 
@@ -267,11 +267,11 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 
 ### 5.2 目前的結果
 
-**回歸測試。** 基準版本 v0.6.6 有 80 個測試，全部在 `backtesting/test/_test.py`。目前 `master`（`409234e`，已合併 PR #54、#55、#56、#70、#71）的這個檔案有 99 個測試，另外 `test_native.py` 有 3 個原生引擎的測試。每個 PR 都會在 CI 執行。
+**回歸測試。** 基準版本 v0.6.6 有 80 個測試，全部在 `backtesting/test/_test.py`。第 2 週補測試後的 `master`（`409234e`，已合併 PR #54、#55、#56、#70、#71）這個檔案有 99 個測試，另外 `test_native.py` 有 3 個原生引擎的測試。目前的 `master`（`eb5406c`，PR #101 合併後）是 173 個，其中 27 個是已知 bug 的 `expectedFailure` 重現測試；另外 `test_native.py` 有 47 個、`test_native_random.py` 有 1 個（預設 200 組隨機策略）、`test_differential.py` 有 29 個。每個 PR 都會在 CI 執行。
 
-**覆蓋率。** 基準版本（v0.6.6，80 個測試）的 line 加 branch 總覆蓋率為 93.06%（macOS）；Linux 上為 92.18% 或 93.02%，取決於 worker 的資料是否遺失（R33）。補測試前的 `master`（`aeb1b22`）在 CI 上是 92.53%。這一次屬於 worker 資料遺失的情況，對應的基準是 92.18%；分母也比基準多了 48 個 statement，來自銜接原生引擎的程式與 #21 的修正，所以不能直接和 93.06% 比較。合併 PR #54、#55、#56、#70、#71 後的 `master`（`409234e`）在 CI 上是 94.93%。量測口徑定義在 `benchmarks/coverage.cfg`，不排除任何程式碼行；專案原本的 `setup.cfg` 會排除 `return`、`raise` 開頭的行，數字會偏高，所以不採用。CI 的門檻是 92%。
+**覆蓋率。** 基準版本（v0.6.6，80 個測試）的 line 加 branch 總覆蓋率為 93.06%（macOS）；Linux 上為 92.18% 或 93.02%，取決於 worker 的資料是否遺失（R33）。補測試前的 `master`（`aeb1b22`）在 CI 上是 92.53%。這一次屬於 worker 資料遺失的情況，對應的基準是 92.18%；分母也比基準多了 48 個 statement，來自銜接原生引擎的程式與 #21 的修正，所以不能直接和 93.06% 比較。合併 PR #54、#55、#56、#70、#71 後的 `master`（`409234e`）在 CI 上是 94.93%；`616c2bb`（2026-12-12）在 CI 上是 95.78%，這個數字包含 `coverage` job 另外執行的 `test_native.py`。量測口徑定義在 `benchmarks/coverage.cfg`，不排除任何程式碼行；專案原本的 `setup.cfg` 會排除 `return`、`raise` 開頭的行，數字會偏高，所以不採用。CI 的門檻是 92%。
 
-缺口分析把未覆蓋的分支依風險分成三級：撮合與資金（#29、#30）、指標與資料輸入（#31）、最佳化參數（#32）。
+缺口分析把未覆蓋的分支依風險分成三級：撮合與資金（#29、#30）、指標與資料輸入（#31）、最佳化參數（#32）。三級都已補上測試（PR #54、#55、#70、#79）。
 
 **Mutation testing。** 範圍是引擎範圍的四個類別，共 671 個 mutant。「補測試後」是在本機把 PR #54、#55、#56 合併後量測的結果；#55 的測試針對 `lib.py` 的策略，沒有多殺死引擎範圍的 mutant。「第 5 週」是在 `master` 的 `0a26035` 重新量測的結果（#76）。PR #64 把手續費的檢查抽成 `_commission_rates()`，所以範圍加上這個函式；加上後總數仍是 671，細節見 `benchmarks/results/mutation-0.6.6.md`。
 
@@ -291,13 +291,13 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 
 ### 5.3 差分測試的設計
 
-> **待補結果。** 比對規格在 PR #65（#24，審查中），框架在 PR #66（#40，審查中），實際比對由 #47 逐批進行。設計的細節見 `architecture.md` 第 7 節與比對規格，這裡只列與本文件其他章節的關係。
+> **結果待補。** 比對規格（#24）已由 PR #65、#100 合併；框架（#40、#75、#88）已由 PR #66、#85、#101 合併；CI 的 `differential` job（#48，PR #80）在每個 PR 執行，有測試被 skip 就算失敗。Rust 對 Python 的實際比對由 #47 逐批進行，目前的對照紀錄在 [`issue-47-differential-validation.md`](issue-47-differential-validation.md)，每批的正式統計還沒完成（第 6 節）。設計的細節見 `architecture.md` 第 7 節與 [`differential-testing.md`](differential-testing.md)，這裡只列與本文件其他章節的關係。
 
 - **輸入**：Hypothesis 產生符合 OHLC 限制的行情與下單序列，要涵蓋第 3 節的等價類別，並刻意產生第 4 節的邊界值。產生器本身要有覆蓋檢查，確認這些類別與邊界產生得出來；產生機率太低的情境改用固定案例（R30）。
 - **比對**：離散行為（訂單順序、成交的 bar、交易數量、交易狀態）必須完全一致，浮點數依欄位設定誤差容忍（R17、R18）。Warning 要在一般與「視為錯誤」兩種設定下比對（R20）；例外比對類型與發生時機，並納入 #23 的固定案例（R21）。
 - **觀察的範圍**：除了最終結果，還需要逐根觀察待處理訂單與未平倉交易（R31）。分工是 #24 定義欄位、#40 實作擷取與比對、#47 逐批驗證。
 - **分批**：隨原生引擎的三批實作（#44、#45、#46）擴大輸入範圍。不支援的設定歸類為 unsupported，不算通過也不算不一致（R16）。
-- **框架的自我驗證**：先做 Python 對 Python 的比對，再用故意改壞的 Python 引擎確認框架抓得到差異。PR #66 目前改的是結果而不是引擎，這一點還要補上（`architecture.md` 7.6）。
+- **框架的自我驗證**：先做 Python 對 Python 的比對，再用故意改壞的 Python 引擎確認框架抓得到差異。`test_differential.py` 目前改的是結果而不是引擎（`test_real_trade_and_entry_price_mutation`、`test_modified_equity_is_detected`），這一點還沒補上（`architecture.md` 7.6）。對 Rust 引擎則有下面的 cargo-mutants 量測。
 
 **差分測試的強度（#49）。** 用 cargo-mutants 對 `rust/src/broker.rs` 產生 587 個 mutant（583 個可以編譯），再看比對 Python 與 Rust 的測試抓不抓得到。cargo-mutants 只能跑 `cargo test`，所以由 `benchmarks/cargo_mutants.py` 逐一套用 mutant、建置擴充模組、執行 Python 測試。細節與重現指令在 `benchmarks/results/cargo-mutants-0a26035.md`。
 
@@ -307,16 +307,18 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 | PR #86 的差分測試（6 種下單策略，#47） | 82.5%（481 / 583） |
 | 差分測試加上 `test_native` | 95.5%（557 / 583） |
 
-PR #86 讓差分測試單獨抓到的比例從 3.4% 提高到 82.5%，但合計不變，沒抓到的 25 個 mutant 也完全相同。新的策略抓到的 mutant，`test_native` 的固定案例原本就抓得到。剩下的 25 個中，7 個是等價或無法從 Python 觸發，4 個只影響整數價格行情的 `exit_price` 型別；真正的缺口有兩組：
+PR #86 讓差分測試單獨抓到的比例從 3.4% 提高到 82.5%，但合計不變，沒抓到的 25 個 mutant 也完全相同。新的策略抓到的 mutant，`test_native` 的固定案例原本就抓得到。PR #86 已在 2026-12-12 合併（`616c2bb`）；上表量的是它當時的 head `9afc825` 與 `0a26035` 的引擎，合併後沒有重新量測。剩下的 25 個中，7 個是等價或無法從 Python 觸發，4 個只影響整數價格行情的 `exit_price` 型別；真正的缺口有兩組：
 
-- **B5（5 個）**：同一根成交後，SL 或 TP 剛好等於該根 high／low 時，要重跑還是發出 warning。Python 端已由 #77 的 `test_b5_*` 涵蓋，但沒有案例把同樣的輸入給 Rust。
+- **B5（5 個）**：同一根成交後，SL 或 TP 剛好等於該根 high／low 時，要重跑還是發出 warning。Python 端已由 #77 的 `test_b5_*` 涵蓋，但量測當時沒有案例把同樣的輸入給 Rust。
 - **保證金上限（9 個）**：下單成本、已用保證金、可用保證金的算式。所有測試的下單金額都遠低於可用保證金，算式改壞了也不會讓判斷翻轉（R5、R30）。
 
-這說明了 R30 的風險確實存在：輸入沒有落在邊界上，比對再完整也抓不到邊界的錯誤。兩組都要加進 #47 的輸入，保證金的部分等 #46 支援保證金不足後一起比對 warning 與取消訂單。
+這說明了 R30 的風險確實存在：輸入沒有落在邊界上，比對再完整也抓不到邊界的錯誤。
+
+量測之後，PR #91 在 `test_native.py` 為兩組都補上兩個引擎的固定對照案例：B5 是 `test_conditional_entry_bracket_boundary_reprocessing_and_warning` 與 `test_same_bar_brackets_include_exact_high_low_boundaries`，保證金上限是 `test_margin_capacity_accepts_equality_and_rejects_one_unit_over`（剛好買得起，以及超過一單位）。cargo-mutants 還沒有在新的 `master` 重跑，上表仍是 `0a26035` 的結果，這 14 個 mutant 是否都被抓到要等重跑才能確認（第 6 節）。
 
 ### 5.4 Fuzzing 的設計
 
-> **#42 已合併。** 共用純 Rust broker 的 cargo-fuzz 環境已由 PR #73 建立；首輪 ASan 執行 124,262 inputs／61 秒，沒有 sanitizer findings 或 assertion failures。固定輸入與純 Rust 單元測試的後續在 #89／PR #90，來源提交、重放方法與覆蓋限制見[原生引擎報告材料](native-engine-evidence.md)。
+> **#42 已合併。** 共用純 Rust broker 的 cargo-fuzz 環境已由 PR #73 建立；首輪 ASan 執行 124,262 inputs／61 秒，沒有 sanitizer findings 或 assertion failures。固定輸入與純 Rust 單元測試的後續已由 PR #90 合併（#89）。CI 的 `fuzz-smoke` job（PR #95，#78）在每個 PR 跑短時間的 fuzz，不開 sanitizer。來源提交、重放方法與覆蓋限制見[原生引擎報告材料](native-engine-evidence.md)。
 
 - Fuzz target 直接呼叫 Rust 層，不經過 Python。
 - 輸入要能產生合法的 OHLC 與訂單序列。
@@ -343,19 +345,15 @@ R33、R34 是量測工具的限制，以流程處理（CI 的門檻、獨立的 
 
 ## 6. 待補項目
 
+2026-12-13 更新時移除了已完成的項目：比對規格（#24）、差分框架（#40）、fuzzing 環境（#42）、最佳化參數的覆蓋率（#32）、第 4 週 bug 的重現測試（PR #82），以及 R2／R3／B3／B5 的成對固定案例、R14／R15／R23 的案例（PR #74、#90、#91）。
+
 | 章節 | 內容 | 依賴 |
 |---|---|---|
 | 2 | 風險等級經全組確認 | #43 |
-| 2.2、2.4 | R17、R18、R20 的誤差容忍、衍生欄位與 warning 的比對方式；R31 的逐根觀察欄位 | #24 |
-| 2.4 | R30 產生器的覆蓋檢查（跳空以外的情境）；R31 的逐根擷取與比對 | #40 |
-| 2.2 | R21 把 `TestIssue23Oracle` 的例外相容性案例納入差分測試 | #47 |
-| 3、4 | 第 3 節的等價類別與第 4 節的邊界值在 Rust 引擎上的差分測試（Python 引擎的測試已由 #77 補齊） | #44–#47 |
-| 5.1 | 第 4 週 bug 的 `expectedFailure` 重現測試（第 3 週的 #14、#17、#18、#19、#35 已由 PR #69 合併） | #16、#20、#36、#37、#38 |
-| 2.2、4 | R2、R3、B3、B5 的成對固定案例：同根有、無其他訂單觸發重跑 | #45、#47 |
-| 2.2 | R14 的待處理訂單屬性比對；R15 的 SL／TP 單 `tag` 案例 | #45、#47 |
-| 2.2 | R23 走 Rust 回呼 Python 路徑的案例（warning handler 讀取 `strategy.orders`）。PR #74 的 `test_warning_handler_observes_current_queue_and_can_cancel` 已涵蓋 SL 的 warning，待合併；保證金不足的 warning 待 #46 | #45、#46 |
-| 5.2 | #32 完成後的覆蓋率（#31 已由 PR #70 完成） | #32 |
-| 5.3 | 差分測試的結果：每批的案例數、不一致數與分類 | #47 |
-| 5.3 | B5 與保證金上限的差分測試輸入（cargo-mutants 沒抓到的兩組）；PR #86 合併後重新量測 cargo-mutants | #46、#47 |
-| 5.4 | Fuzzing 的結果 | #42 |
+| 2.4 | R30 產生器的覆蓋檢查（跳空以外的情境）；R31 在 `test_differential.py` 框架內的逐根擷取（目前由 `test_native.py` 與 `test_native_random.py` 比對） | #47 |
+| 2.3 | R28 的 `python -O` 已知差異由全組確認分類 | #47 |
+| 3、4 | 第 3 節的等價類別與第 4 節的邊界值對應到 Rust 引擎的固定或產生案例（承諾設定矩陣）。Python 引擎的測試已由 #77 補齊 | #47 |
+| 5.3 | 差分測試的結果：每批的案例數、不一致數、unsupported 數與分類；已知差異與修正紀錄 | #47 |
+| 5.3 | 框架的自我驗證：用故意改壞的 Python 引擎確認抓得到差異 | #47 |
+| 5.3 | PR #86、#91 合併後重新量測 cargo-mutants | #51 |
 | — | 效能評估（不屬於本文件，放在期末報告的其他章節） | #50 |
