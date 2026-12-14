@@ -9,7 +9,7 @@ import math
 import numbers
 import os
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 import numpy as np
@@ -23,7 +23,7 @@ from backtesting import Backtest, Strategy, UnsupportedEngineFeatureError
 _BACKTEST_RUN_CODE = Backtest.run.__code__
 
 
-# Comparison tolerances are provisional until issue #24 is approved.
+# Approved field-specific tolerances: doc/differential-testing.md section 2.
 FLOAT_TOLERANCES = {
     "EntryPrice": (1e-12, 1e-9),
     "ExitPrice": (1e-12, 1e-9),
@@ -911,6 +911,96 @@ def test_warning_during_strategy_init_has_no_bar():
     assert isinstance(promoted.error, UserWarning)
     assert promoted.error_stage == "run"
     assert promoted.error_bar is None
+
+
+@pytest.mark.parametrize("warnings_as_errors", [False, True])
+@pytest.mark.parametrize("event", ["margin", "post_loop"])
+def test_rust_warning_bar_matches_python(event, warnings_as_errors):
+    """Real broker and post-loop warnings retain their exact processing bar."""
+    # Missing native support is an environment failure, not an unsupported case.
+    __import__("backtesting._native")
+
+    class CausesWarning(Strategy):
+        def init(self):
+            pass
+
+        def next(self):
+            bar = len(self.data) - 1
+            if event == "margin" and bar == 2:
+                self.buy(size=.00001)
+            elif event == "post_loop" and bar == 1:
+                self.buy(size=1)
+
+    data = pd.DataFrame(
+        {"Open": [100.] * 8, "High": [101.] * 8,
+         "Low": [99.] * 8, "Close": [100.] * 8},
+        index=pd.date_range("2024-01-01", periods=8),
+    )
+    expected_bar = 3 if event == "margin" else len(data) - 1
+    warning_text = "insufficient margin" if event == "margin" else "Some trades remain open"
+    original_hook, original_filters = warnings.showwarning, warnings.filters[:]
+    outcomes = [
+        run_engine(data, CausesWarning, engine=engine,
+                   warnings_as_errors=warnings_as_errors)
+        for engine in ("python", "rust")
+    ]
+    assert warnings.showwarning is original_hook
+    assert warnings.filters == original_filters
+    reference, actual = outcomes
+    if warnings_as_errors:
+        for outcome in outcomes:
+            assert type(outcome.error) is UserWarning
+            assert warning_text in str(outcome.error)
+            assert outcome.error_stage == "run"
+            assert outcome.error_bar == expected_bar
+            assert outcome.warning_categories == ()
+        assert compare_outcomes(reference, actual) == "matched_exception"
+        shifted = replace(actual, error_bar=expected_bar + 1)
+        message = "exception bar differs"
+    else:
+        for outcome in outcomes:
+            assert outcome.error is None, repr(outcome.error)
+            assert outcome.warning_categories == ("UserWarning",)
+            assert outcome.warning_bars == (expected_bar,)
+        assert compare_outcomes(reference, actual) == "matched"
+        shifted = replace(actual, warning_bars=(expected_bar + 1,))
+        message = "warning bars differ"
+    with pytest.raises(AssertionError, match=message):
+        compare_outcomes(reference, shifted)
+
+
+def test_rust_filled_order_exception_bar_matches_python():
+    """A stale-order error originates inside each broker at the same bar."""
+    __import__("backtesting._native")
+
+    class CancelFilledOrder(Strategy):
+        def init(self):
+            pass
+
+        def next(self):
+            bar = len(self.data) - 1
+            if bar == 1:
+                self.submitted = self.buy(size=1)
+            elif bar == 3:
+                self.submitted.cancel()
+
+    data = pd.DataFrame(
+        {"Open": [100.] * 8, "High": [101.] * 8,
+         "Low": [99.] * 8, "Close": [100.] * 8},
+        index=pd.date_range("2024-01-01", periods=8),
+    )
+    original_hook, original_filters = warnings.showwarning, warnings.filters[:]
+    reference = run_engine(data, CancelFilledOrder)
+    actual = run_engine(data, CancelFilledOrder, engine="rust")
+    assert warnings.showwarning is original_hook
+    assert warnings.filters == original_filters
+    for outcome in (reference, actual):
+        assert type(outcome.error) is ValueError
+        assert outcome.error_stage == "run"
+        assert outcome.error_bar == 3
+    assert compare_outcomes(reference, actual) == "matched_exception"
+    with pytest.raises(AssertionError, match="exception bar differs"):
+        compare_outcomes(reference, replace(actual, error_bar=4))
 
 
 def test_warning_before_construction_failure_has_no_bar(monkeypatch):

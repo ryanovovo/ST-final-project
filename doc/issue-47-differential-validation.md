@@ -1,199 +1,271 @@
-# Issue #47 — Rust/Python Differential Validation
+# Issue #47 — Rust/Python differential acceptance
 
-## Scope
+## Status and source
 
-Local differential validation of the Rust engine against the Python oracle,
-covering:
+This document describes the committed acceptance matrix for the supported
+Rust broker, using the project's Python engine as the v0.6.6 oracle.
+The Python strategy loop remains in Python. Callable commission, moving the
+loop into Rust, zero-copy data, result pickling and mutation of market data
+inside `Strategy.next()` remain outside the committed broker contract in
+[`rust/README.md`](../rust/README.md).
 
-- #44: Market-order execution and basic accounting.
-- #45: Conditional orders, including limit, stop, and bracket orders.
-- #46: Position accounting, partial closes, margin, and bankruptcy.
-- #23: Exception propagation and unsupported-feature classification.
+The acceptance work starts from merged master `ce24f11` (2026-12-14), after
+#86, #100, #101, #104, #105 and #106. The corresponding unchanged-master
+[CI run 49221951520](https://github.com/ryanovovo/ST-final-project/actions/runs/49221951520)
+succeeded on attempt 2. That historical run does **not** execute the new
+acceptance module added with this document; use the final PR head and its
+`differential` check to assess this change.
 
-## Integration version
+The executable inventory is
+[`test_issue47_acceptance.py`](../backtesting/test/test_issue47_acceptance.py).
+It gives each case a stable ID, assigns it to one scope and writes its actual
+classification and evidence to a JSON report. Review of these results and
+`differential` required-check configuration remain explicit final steps;
+this document does not close #47, #45 or #46.
 
-- Date: 2026-12-08.
-- Local branch: `test/issue-47-integration`.
-- Base: `origin/master` at `1470bd5`.
-- Rust #46 source: `2abd059`.
-- Differential framework: PR #85 (`4248c97`).
-- Order scenarios: PR #86 (`6d6845d`).
-- Exception/warning framework: PR #101 (`95b903d`).
-- Environment: WSL Linux, Python 3.12.16, pytest 9.2.0.
-- Native extension rebuilt from the integration branch using
-  `maturin develop --uv --manifest-path rust/Cargo.toml`.
-- The installed native `Broker.configure` method was verified present.
+## Reproduction and counting rules
 
-These are local integration results, not results from merged PRs or CI.
+Build the native extension from this checkout before running acceptance.
+An old installed `.so` is not evidence for the current source:
 
-## Local test results
+```sh
+uv sync --locked
+VIRTUAL_ENV="$PWD/.venv" uvx --from maturin==1.16.0 maturin develop --uv --manifest-path rust/Cargo.toml
+uv run --no-sync python -c 'import backtesting._native'
+```
 
-| Test suite | Result |
+Run the inventory and retain a machine-readable report, or replay one ID:
+
+```sh
+DIFF_FAILURE_DIR=diff-failures uv run --no-sync python -m backtesting.test.test_issue47_acceptance --output diff-failures/acceptance.json
+uv run --no-sync python -m backtesting.test.test_issue47_acceptance --list
+uv run --no-sync python -m backtesting.test.test_issue47_acceptance --case '23.fractional_optimized'
+uv run --no-sync python -m pytest backtesting/test/test_differential.py backtesting/test/test_issue47_acceptance.py --hypothesis-profile=ci
+```
+
+The verified local results are recorded below. CI runs the same inventory in `differential` and
+keeps the report as a workflow artifact. Failure artifacts retain actual
+inputs and settings; seeds supplement the inputs rather than replacing them.
+
+A **matrix row** is one named acceptance case. A fixed native test with
+multiple `unittest.subTest` inputs is one named evidence group, with its
+subtest count recorded separately. Its inputs are not added a second time to
+the independent matrix total. The following numbers are also separate:
+
+- pytest test-item counts, including framework unit tests;
+- Hypothesis examples used by an individual property;
+- the 200 default inputs of `test_native_random.py`;
+- the historical 3,000-input #104 local run;
+- mutation-testing and fuzzing inputs.
+
+Supported rows must compare both engines without skip or xfail. `matched`
+means that the row's stated assertions hold. `unsupported` is an explicitly
+out-of-contract Rust case that actually raises
+`UnsupportedEngineFeatureError`, with its reason recorded; it is neither a
+matched supported row nor an unexplained mismatch. The accepted `python -O`
+difference is a separate `known_difference`, retaining the raw Python/Rust
+mismatch in the report. An unexpected exception, unsupported result inside
+the supported scope, or changed known-difference outcome fails acceptance.
+The report labels a failure `mismatch` only when the paired Python/Rust
+comparison itself reports a difference; a row-specific assertion or harness
+error with matching engines is labeled `failed`. Both make the runner exit
+nonzero.
+
+## Committed settings and boundary matrix
+
+The matrix selects finite representatives and explicitly targeted boundaries.
+It covers the listed contract dimensions; it does not claim a proof over every
+possible price, program or Cartesian combination of all broker parameters.
+Fixed cases cover rare boundaries that random generation need not hit.
+
+| Scope / stable ID family | Settings and operations | Observations |
+| --- | --- | --- |
+| #44 `44.market.*` | Buy/sell; whole `Trade.close()` / `Position.close()`; both `finalize_trades` values; zero/positive spread plus explicit buy/sell negative-spread representatives; zero, proportional, fixed and rebate commission | Trade order, size, entry/exit bar and price, commission, equity curve and per-bar broker state |
+| #44 fixed evidence | Whole-trade FIFO offsets/reversal, init-submitted and final-bar orders, proxy identity/tags and float trade scalars | Existing paired native assertions, with fixed groups and subtests counted separately |
+| #45 `45.*` | Buy/sell limit, stop, stop-limit and bracket; exact touch, outside and gap representatives; both finalization values | Pending queue and cleared stop state, execution order/bar/price, trades and equity |
+| #45 `45.replace.*` and fixed evidence | Both directions of SL/TP replacement/removal; stop-limit pessimism with/without same-bar rerun; SL priority; warning with/without rerun; cancellation/replacement; zero-price metadata; exact High/Low and one-ULP boundaries | Direct paired native cases check observable queue, tags and callback reentry as well as output |
+| #46 `46.accounting.*` | Buy/sell; margin 1 / .2; both hedging, exclusive-orders, trade-on-close and finalization values; relative size and partial closes | Cash, equity, available margin, position, pending orders and open trades at corresponding bars, plus final trade/equity/statistics outputs |
+| #46 `46.relative_reversal.*` and fixed evidence | Both directions of pre-offset margin-constrained relative reversals; relative-size floor division and fixed fee; partial FIFO and size types; funding warnings and reentrant callbacks; equality/one-unit-over capacity; bankruptcy | Rounding, cancellation/offset order, exception-visible state, retained oracle bankruptcy behavior and zero-equity tail |
+| `44.hypothesis`, `45.hypothesis`, `46.hypothesis` | Generated OHLC/fees, both directions, and each promised order kind; deterministic 32-example properties, inputs retained on failure | Paired outputs and pre-action observations; generated example/run counts separate from row counts |
+| #23 exact replay | Original eight oracle scenarios below | Exception type/stage/bar or retained pending state; optimized mode classified separately |
+| Unsupported inventory | Explicit cases outside `rust/README.md` | Actual dedicated Rust exception and reason, never skip/xfail |
+
+The inventory contains **231 disjoint rows**:
+
+| Scope | Product cases | Fixed evidence groups | Other rows | Inventory rows |
+| --- | ---: | ---: | --- | ---: |
+| #44 | 64 | 4 | 2 negative-spread representatives, 1 generated property | 71 |
+| #45 | 48 | 12 | 2 mirrored replacement cases, 1 generated property | 63 |
+| #46 | 64 | 15 | 2 relative reversals, 1 generated property | 82 |
+| #23 | — | — | 8 original oracle scenarios | 8 |
+| Unsupported | — | — | 6 contract exclusions | 6 |
+| Framework sensitivity | — | — | 1 actual Python broker mutation | 1 |
+
+The generated properties each request 32 deterministic Hypothesis examples.
+Each example deliberately runs both directions; #45 also loops over all four
+conditional order kinds. These runs are recorded separately in the JSON and
+are not 32 additional inventory rows. Fixed groups likewise retain their
+subtest counts separately.
+
+Each final JSON row lists the actual test entry point and settings. The fixed
+native evidence lives in
+[`test_native.py`](../backtesting/test/test_native.py); existing random
+accounting evidence lives in
+[`test_native_random.py`](../backtesting/test/test_native_random.py).
+The new `ObservedProgram` captures per-bar broker state at the start of
+`Strategy.next()`, after the broker step and before its own actions. Existing
+`AccountingProgram` fixed cases additionally capture state after their
+actions; those post-action observations are compared at the same point in
+both engines and are not described as pre-action snapshots.
+
+### Architecture compatibility behaviors
+
+The ten behaviors in `architecture.md` section 5 remain oracle behavior,
+even where they resemble Python defects. The evidence mapping is:
+
+| Architecture item | Scope | Paired evidence |
+| --- | --- | --- |
+| 1. Exclusive cancellation mutates its queue | #46 | `test_exclusive_orders_preserve_oracle_queue_mutation` |
+| 2. Bankruptcy closes every other trade | #46 | `test_bankruptcy_preserves_oracle_iteration_and_zero_tail` |
+| 3. Cleared stop-limit can fill on a same-bar rerun | #45 | `test_gap_stop_limit_waits_on_first_pass`, `test_same_bar_rerun_fills_the_cleared_stop_limit` |
+| 4. Fixed fee affects relative sizing | #46 | `test_fractional_size_includes_fixed_fee_and_float_floor_division` |
+| 5. Partial-close commission reporting | #46 | Partial-close acceptance programs and `test_partial_fifo_preserves_trade_and_resizes_linked_orders` compare the actual trade/equity outputs |
+| 6. FIFO offsets occur before an unfunded remainder is cancelled | #46 | `test_unfunded_reversal_closes_fifo_trades_before_warning` |
+| 7. Reverse relative size uses pre-offset margin | #46 | `46.relative_reversal.buy` / `.sell` assert that the pre-offset margin cannot fund the reverse and the initial direction survives |
+| 8. Finalization reuses the last bar | #44; trade-on-close variant #46 | `test_market_orders_match_python` and accounting finalization combinations |
+| 9. Final-bar new order can fill during finalization | #44 | `test_market_orders_match_python` |
+| 10. Trade-on-close stop-market price can lie outside the bar | #46 | `test_trade_on_close_stop_and_contingent_prices` |
+
+## #23 exact oracle mapping and accepted difference
+
+Bars below are zero-based, and refer to the processing step that raises or
+emits the event, rather than a trade's possibly earlier `EntryBar`.
+
+| Original oracle scenario | Existing replay entry point in `test_native.py` | Required paired outcome |
+| --- | --- | --- |
+| Cancel filled order | `test_issue23_stale_reference_errors_exact_oracle_replay` | Both raise `ValueError` at bar 7 |
+| Set SL after stop loss | Same replay, operation `sl` | Both raise `ValueError` at bar 7 |
+| Stale TP matches next bar | `test_issue23_stale_tp_exact_oracle_replay` | Both raise `AssertionError` at bar 8 |
+| Stale TP matches later | Same replay, delayed matching data | Pending before bar 11; both raise `AssertionError` at bar 11 |
+| Stale TP never matches | Same replay, unmatched price | Both retain the pending TP linked to the closed trade |
+| Inverted OHLC / negative prices | `test_issue23_unusual_ohlc_exact_oracle_replay` | Both NoOp inputs complete with no trades; one scenario group, two inputs |
+| Fractional units, normal mode | `test_issue23_fractional_units_normal_mode_exact_oracle_replay` | Both raise matching size-validation `AssertionError` |
+| Fractional units, `python -O` | Acceptance runner's optimized subprocess | Raw mismatch: Python accepts `size=2.5` and records `[2]`; Rust raises `ValueError` |
+
+The last row is **accepted as a known difference**, not a pending engine fix.
+The #23 engine decision is recorded in `architecture.md` 6.6 / 7.5.1;
+[@ryanovovo explicitly accepted it on 2026-12-13](https://github.com/ryanovovo/ST-final-project/issues/47#issuecomment-7673707353).
+Neither engine nor oracle is changed for this acceptance. The correct
+scenario summary is **7 matched, 1 known difference**, with the raw mismatch
+preserved. The known difference is excluded from matched and unsupported
+totals. Teammate review still confirms the final record; the obsolete
+"awaiting owner approval" decision is removed.
+
+## Warnings, exceptions and framework sensitivity
+
+[`test_differential.py`](../backtesting/test/test_differential.py) compares
+warning category/count/bar and exception type/stage/bar, including warnings
+converted to errors. Its real cross-engine regressions exercise broker
+warnings and reject an intentionally shifted event bar. Warning hooks must
+be restored after capture. Events in init have no processing bar; final
+broker events use the final bar, while events outside bar processing are
+recorded according to the convention in
+[`differential-testing.md` 2.1](differential-testing.md#21-比對資料的取得方式).
+
+Acceptance additionally verifies that changing actual Python broker behavior
+is detected. This is distinct from the existing self-checks that change a
+captured trade or equity output. Neither check is a new cargo-mutants
+campaign or an updated historical mutation score.
+
+## Verified results
+
+The native extension was freshly built for this checkout. Local development
+validation starts at base `ce24f11` with the new test/document changes in a
+dirty working tree. The JSON records that state and source SHA-256 digests;
+`source_commit=ce24f11` alone is not a claim that the new cases were already
+in that commit. After committing, rerun the inventory and use the clean
+report plus the final PR head's CI as the exact-source record.
+Supporting local validation on the same tree:
+
+| Check | Verified local result |
 | --- | --- |
-| `backtesting/test/test_differential.py` | 29 passed |
-| `backtesting/test/test_native.py` | 41 passed, 165 subtests passed |
+| `test_native.py` + `test_native_random.py` | 48 pytest items passed; 395 subtests (195 fixed native + 200 random inputs), 12 known multiprocessing fork warnings |
+| `test_differential.py`, `ci` profile | 34 passed, 0 skipped |
+| Pure Rust tests, `--no-default-features` | 6 passed |
+| Existing Python regression entry point | 173 run, 2 timing tests skipped, 27 expected failures for known upstream bugs |
+| Bar-capture sensitivity | Five deliberate faults were rejected; see the PR validation record |
 
-The native suite additionally reported 12 multiprocessing
-`DeprecationWarning` messages concerning `fork()` in a multithreaded process.
-No test failed in these runs.
+The two regression timing skips and upstream expected failures above are not
+parity classifications; the acceptance/differential suites must have zero
+skipped or xfailed items.
 
-### #44 and #45: Order execution
+### Acceptance inventory totals
 
-The following Rust/Python differential scenarios passed:
+Local run of the acceptance runner on this change (base `ce24f11`, dirty tree
+recorded in the JSON; Rust source unchanged since `8542057`, extension rebuilt
+for this checkout). The runner exited 0:
 
-- BuyAndClose
-- SellAndClose
-- LimitBuy
-- StopBuy
-- BracketBuy
-- StopLimitBuy
+| Scope | Rows | matched | known difference | unsupported | mismatch / failed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| #44 | 71 | 71 | 0 | 0 | 0 |
+| #45 | 63 | 63 | 0 | 0 | 0 |
+| #46 | 82 | 82 | 0 | 0 | 0 |
+| #23 | 8 | 7 | 1 | 0 | 0 |
+| Unsupported | 6 | 0 | 0 | 6 | 0 |
+| Framework sensitivity | 1 | — | — | — | 0 (mutation detected) |
+| **Total** | **231** | **223** | **1** | **6** | **0** |
 
-Each scenario checks one completed trade in both engines using the first
-100 GOOG bars, cash of 10000, and `finalize_trades=True`.
+Separately counted units: fixed evidence groups contain 50 (#44), 30 (#45)
+and 78 (#46) subtests. Each generated property ran 32 Hypothesis examples:
+64 paired runs for #44 and #46 and 256 for #45, and every direction/order-kind
+partition entered a position in all 32 examples.
 
-### #46: Position, margin, and bankruptcy
+The first local run reported `44.market.buy.negative_spread` and
+`.sell.negative_spread` as failures. Both engines matched; the row's own
+entry-price assertion assumed a signed spread, while the oracle applies
+`copysign(spread, size)` so only the spread's magnitude counts. The
+assertion was corrected; no engine changed. This prompted the
+`mismatch` / `failed` distinction above.
 
-The existing `test_native.py` suite contains direct Python/Rust comparisons,
-including:
+The executable inventory and JSON report are the authority for
+classifications, rather than a sum of pytest methods and subtests. The
+exact-head PR `differential` check is the clean-source record.
 
-- Explicit partial closes and FIFO trade accounting.
-- Leverage, hedging, exclusive orders, and trade-on-close combinations.
-- Cash, equity, available margin, orders, and positions observed per bar.
-- Margin capacity at the exact boundary and one unit above.
-- Bankruptcy trade handling and zero-equity tail behavior.
-- Seeded mixed-accounting action sequences.
+## Differences, fixes and environment issues
 
-`TestNativeCompleteAccounting.compare_program` runs the same action stream
-with both engines and compares UserWarning details, trades, equity curves,
-and per-bar accounting observations.
-
-These tests passed in the local native suite. Coverage is not exhaustive.
-
-### #23: Exceptions and unsupported cases
-
-Existing tests check:
-
-- Unsupported settings and dedicated `UnsupportedEngineFeatureError`.
-- Strategy `NotImplementedError` propagation.
-- Unsupported price types and features.
-- Explicit unsupported classification for callable commission.
-- Differential comparison of exception type, stage, and bar.
-- Warning comparison and warnings-as-errors behavior.
-
-Some tests exercise the comparison framework with constructed outcomes;
-they do not establish parity for every real-world exception scenario.
-
-## Observed mismatches and limitations
-
-- No differential assertion mismatches were reported in the two completed
-  local test-suite runs.
-- An initial run failed seven tests because the installed native extension
-  lacked `Broker.configure`. Rebuilding from current #46 source resolved
-  those failures; the subsequent differential run passed all 29 tests.
-- Six fixed order scenarios do not cover every order-matching edge case.
-- The current tests do not prove exhaustive coverage of #46 or #23.
-- CI results and required-check configuration have not yet been verified.
-- Flake8 passed for `test_differential.py` and `test_native.py`.
-- `git diff --check` passed.
-- Combined local pytest run: 70 passed, 165 subtests passed, 12 multiprocessing DeprecationWarnings (5.61s).
-
-## Follow-up
-
-1. Local lint and whitespace checks passed.
-2. PR #86 CI run 48739127133 passed all eight executed checks,
-   including differential and native-build; three checks were skipped.
-3. Confirm whether differential is configured as a required branch check.
-4. Finish the batch-by-batch counts and exact #23 exception-bar mapping.
-5. Reconcile evidence with final merged PRs before closing #47.
-
-## Issue #23 — Eight-case acceptance mapping
-
-The following results replay the original Python oracle inputs
-against both engines. Exact regression tests are in `test_native.py`.
-
-| Oracle case | Regression evidence | Result |
+| Item | Classification | Source / acceptance meaning |
 | --- | --- | --- |
-| Cancel filled order | `test_issue23_stale_reference_errors_exact_oracle_replay` | PASS: `ValueError`, zero-based bar 7 |
-| Set SL after stop loss | Same exact replay test | PASS: `ValueError`, zero-based bar 7 |
-| Stale TP matches on next bar | `test_issue23_stale_tp_exact_oracle_replay` | PASS: `AssertionError` at the expected matching step |
-| Stale TP matches on later bar | Same exact replay test | PASS: waits through 11 bars, raises on the 12th |
-| Stale TP never matches | Same exact replay test | PASS: pending order retained |
-| Inverted OHLC and negative prices | `test_issue23_unusual_ohlc_exact_oracle_replay` | PASS: both NoOp cases yield zero trades |
-| Fractional units, normal mode | `test_issue23_fractional_units_normal_mode_exact_oracle_replay` | PASS: matching `AssertionError` |
-| Fractional units, `python -O` | Manual two-engine reproduction | MISMATCH: Python `[2]`, Rust `ValueError`; decision pending |
+| Optimized noninteger units | Accepted known difference, raw mismatch retained | #23 / architecture decision and owner acceptance above; Python `[2]`, Rust `ValueError` |
+| Public `Order.size` int/float lifecycle | Fixed historical difference | #104, merged `8542057`; strict type checks must remain enabled, including resizing versus replacement |
+| Old extension missing `Broker.configure` / size-type support | Environment issue | Resolved by rebuilding the extension from the measured checkout; not an engine mismatch |
+| Unexplained mismatch in a supported matrix row | Acceptance failure | Retain actual OHLC, action stream, options, seed and source; minimize and classify before accepting |
 
-Summary: 7 paired scenarios pass; 1 confirmed mismatch;
-0 scenarios are silently skipped. The optimized-mode difference
-requires an explicit acceptance or scope decision.
+## Historical evidence and limits
 
-## Batch acceptance evidence (#44, #45, #46)
+The old 2026-12-08 local integration used master `1470bd5`, #46 source
+`2abd059`, framework `4248c97`, order scenarios `6d6845d` and exception
+framework `95b903d`. After rebuilding its extension it ran 29 differential
+and 41 native methods, with 165 native subtests. Its combined result was
+70 passed / 165 subtests and 12 known multiprocessing fork warnings.
+That result was a local integration snapshot, not final #47 matrix totals.
 
-The following maps existing tests to Rust engine batches.
-Test names indicate coverage areas, not exhaustive acceptance.
+The 2026-12-11 native source subsequently ran 47 methods / 195 subtests.
+The old selected batch counts (2 + 48, 4 + 16, 4 + 64 methods/subtests)
+were partial evidence, not nonoverlapping formal case counts. The random
+CI default remains 200 inputs; #104's separate 3,000-input local run is
+historical evidence with its own source and strict type comparison.
+The full cargo-mutants campaign has not been rerun for this acceptance.
+No result here is a final performance measurement for #50.
 
-| Batch | Existing paired evidence | Remaining verification |
-| --- | --- | --- |
-| #44 Market and accounting | `test_market_orders_match_python`, `test_float_prices_preserve_trade_scalars_and_commission_sum`; six PR #86 order scenarios include market buy/sell | Record committed settings matrix, including commission and spread |
-| #45 Conditional orders | `test_gap_stop_limit_waits_on_first_pass`, `test_same_bar_rerun_fills_the_cleared_stop_limit`, `test_stop_loss_precedes_resting_order_and_take_profit`, `test_conditional_entry_bracket_boundary_reprocessing_and_warning` | Map exact boundaries, short/long, cancel/replace and warning re-entry |
-| #46 Position and margin | `test_leverage_hedging_and_partial_closes`, `test_margin_capacity_accepts_equality_and_rejects_one_unit_over`, `test_bankruptcy_preserves_oracle_iteration_and_zero_tail`, `test_seeded_mixed_accounting` | Map combinations, exact per-bar assertions and final-source results |
+## Review and completion handoff
 
-The differential file also contains Python/Python self-checks,
-Hypothesis shrinking tests, artifact tests, and comparison-framework
-unit tests. These are not additional Rust/Python parity scenarios.
-
-`test_native_random.py::test_random_programs_match_python`
-provides replayable seeded Rust/Python comparisons on merged
-master, including supported order and accounting operations.
-The CI default of 200 cases is distinct from the separate
-3,000-case local evidence reported for PR #104.
-Neither result alone proves exhaustive coverage of all batches.
-
-## Issue #23 exact replay results (2026-12-11)
-
-Seven of the eight oracle scenarios now have exact-input
-Rust/Python replay tests in `test_native.py`:
-
-- Cancel filled order and modify consumed SL:
-  both engines raise `ValueError` at zero-based bar 7.
-- Three stale TP scenarios: matching on the next bar,
-  matching later, and remaining unmatched.
-- Inverted OHLC / negative prices: both engines complete
-  the original NoOp scenarios with zero trades.
-- Fractional units in normal mode: both engines raise
-  `AssertionError` with the same size validation message.
-
-Known mismatch: with `python -O`, the Python oracle accepts
-`size=2.5` and records trade size `[2]`, while the Rust engine
-raises `ValueError` ("Order size must be a whole number of units").
-This is a confirmed behavior difference, not a passing case.
-It requires an explicit compatibility decision before #47 closure.
-
-Local native suite after these additions:
-47 passed, 195 subtests passed, 12 multiprocessing warnings.
-This is local evidence, not a claim about the latest PR CI.
-
-## Batch acceptance tally status (2026-12-11)
-
-| Scope | Passed | Mismatch | Unsupported | Status |
-| --- | --- | --- | --- | --- |
-| #23 eight oracle cases | 7 | 1 | 0 observed | Exact scenario mapping complete; mismatch decision pending |
-| #44 market/accounting | 2 methods + 48 subtests passed (selected) | 0 in selected run | Not independently counted | Full settings matrix pending |
-| #45 conditional orders | 4 methods + 16 subtests passed (selected) | 0 in selected run | Not independently counted | Full boundary matrix pending |
-| #46 positions/margin/bankruptcy | 4 methods + 64 subtests passed (selected) | 0 in selected run | Not independently counted | Full acceptance matrix pending |
-
-The 47 passed native pytest methods and 195 passed subtests are
-suite-wide results, not independently classified batch totals.
-Do not add them to the 200-case CI randomized run or the separate
-3,000-case local result reported for #104.
-
-## Known differences and fixes
-
-| Case | Evidence | Classification | Decision |
-| --- | --- | --- | --- |
-| `python -O`, `buy(size=2.5)` | Python produces size `[2]`; Rust raises `ValueError` | Confirmed mismatch | Awaiting owner approval, fix, or explicit scope exclusion |
-| Public `Order.size` int/float type | PR #104, merged as `8542057` | Fixed historical difference | Strict-type randomized comparisons passed; no longer an open mismatch |
-| Locally outdated native `.so` | Rebuilt Rust release module and restored missing `order_size_is_float` | Environment issue | Resolved locally; not an engine parity mismatch |
-
-Final #44/#45/#46 passed/mismatch/unsupported totals have not yet
-been established by a committed, non-overlapping acceptance matrix.
-Required-check configuration and formal #47 closure remain pending.
+1. Review the final matrix, new cases, raw classifications, source version and
+   exact-head CI with the other group members, including `yangerder`.
+2. Confirm the accepted known difference stays separate from matched and
+   unsupported, and that no supported row was skipped or silently excluded.
+3. Once the committed promised scope is accepted and merged, notify
+   `ryanovovo` through #47 to make the `differential` job a required check.
+   Branch protection remains the owner's action.
+4. Record that configuration and the final acceptance decision in #47 before
+   closing it and dependent #45 / #46. #43 / #51 final team review and #50
+   performance evaluation remain separate work.
