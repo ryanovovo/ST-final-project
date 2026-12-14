@@ -1,0 +1,352 @@
+{
+  "environment": {
+    "timestamp_utc": "2026-12-14T16:46:25.839162+00:00",
+    "python": "3.12.16 (main, Nov 11 2026, 00:15:59) [Clang 23.1.3 ]",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+    "cpu_count": 16,
+    "cpu_model": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "git_commit": "c3a6ad838337c3f490df13eb7118980d9d795c12",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "build_profile": "release (maturin build --release)",
+    "native": {
+      "package_path": "/home/yang/school-projects/ST-final-project/backtesting/__init__.py",
+      "native_path": "/home/yang/school-projects/ST-final-project/backtesting/_native.cpython-312-x86_64-linux-gnu.so",
+      "native_sha256": "a07736c4d1bb23b7fa062b19ea8d6358d99b4a502b8d7621dec9a88d16087151",
+      "wheel_path": "rust/target/wheels/backtesting-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl",
+      "wheel_sha256": "d5f05317f6123a323437c20c6b5fafcd63425b05fa5763c0e0795222710772f8",
+      "wheel_native_member": "backtesting/_native.cpython-312-x86_64-linux-gnu.so",
+      "wheel_native_sha256": "a07736c4d1bb23b7fa062b19ea8d6358d99b4a502b8d7621dec9a88d16087151",
+      "native_matches_wheel": true,
+      "version": "0.6.7.dev66+gc3a6ad838",
+      "symbols": [
+        "Broker",
+        "create_broker"
+      ]
+    }
+  },
+  "method": {
+    "bars": 100000,
+    "repeat": 7,
+    "property_loops": 200000,
+    "warmup": "one broker run per engine; 1000 reads per callable",
+    "gc": "collected before and disabled during timed regions",
+    "timer": "time.perf_counter_ns"
+  },
+  "broker_per_bar": {
+    "python": {
+      "ns_per_bar": {
+        "median": 1654.4945949459495,
+        "min": 1591.4563245632457,
+        "max": 1698.9429294292943,
+        "stdev": 32.988950455289746,
+        "cv": 0.01993898955974979,
+        "runs": [
+          1634.7363973639735,
+          1668.6953169531696,
+          1641.8252282522826,
+          1654.4945949459495,
+          1656.2588825888258,
+          1591.4563245632457,
+          1698.9429294292943
+        ]
+      },
+      "calls": 99999,
+      "output_fingerprint": "60ca287d66a33bb3f54527317cf3cc03cc0319c355b9cba6eb3c018329d3e72a",
+      "state_fingerprint": "5b6ba34c4576f911e8e0873f70fae4cc0b5ebba2fdcea387b0bf835e43e8bf49",
+      "state": {
+        "pending_orders": [
+          {
+            "size": 3.0,
+            "limit": 1.0,
+            "stop": null,
+            "sl": null,
+            "tp": null,
+            "is_contingent": false
+          }
+        ],
+        "active_trades": [
+          {
+            "size": 7,
+            "entry_price": 100.15838667304644,
+            "entry_bar": 1,
+            "exit_price": null,
+            "exit_bar": null
+          }
+        ],
+        "position": {
+          "size": 7,
+          "is_long": true,
+          "is_short": false
+        }
+      },
+      "closed_trades": 0,
+      "active_trades": 1,
+      "pending_orders": 1,
+      "equity_final": 1000012.4948685765
+    },
+    "rust": {
+      "ns_per_bar": {
+        "median": 271.9828698286983,
+        "min": 257.41558415584154,
+        "max": 302.7050970509705,
+        "stdev": 14.554329790849895,
+        "cv": 0.05351193551276439,
+        "runs": [
+          288.72549725497254,
+          271.9828698286983,
+          302.7050970509705,
+          271.39174391743916,
+          257.41558415584154,
+          271.950029500295,
+          274.3371633716337
+        ]
+      },
+      "calls": 99999,
+      "output_fingerprint": "60ca287d66a33bb3f54527317cf3cc03cc0319c355b9cba6eb3c018329d3e72a",
+      "state_fingerprint": "5b6ba34c4576f911e8e0873f70fae4cc0b5ebba2fdcea387b0bf835e43e8bf49",
+      "state": {
+        "pending_orders": [
+          {
+            "size": 3.0,
+            "limit": 1.0,
+            "stop": null,
+            "sl": null,
+            "tp": null,
+            "is_contingent": false
+          }
+        ],
+        "active_trades": [
+          {
+            "size": 7,
+            "entry_price": 100.15838667304644,
+            "entry_bar": 1,
+            "exit_price": null,
+            "exit_bar": null
+          }
+        ],
+        "position": {
+          "size": 7,
+          "is_long": true,
+          "is_short": false
+        }
+      },
+      "closed_trades": 0,
+      "active_trades": 1,
+      "pending_orders": 1,
+      "equity_final": 1000012.4948685765
+    },
+    "rust_speedup": 6.083083820639116
+  },
+  "property_boundary": {
+    "python": {
+      "Order.size": {
+        "median": 36.58986,
+        "min": 35.04994,
+        "max": 37.82164,
+        "stdev": 1.0149234647640057,
+        "cv": 0.027737834054680877,
+        "runs": [
+          35.04994,
+          35.53791,
+          37.82164,
+          36.58986,
+          35.10472,
+          36.6961,
+          36.63837
+        ]
+      },
+      "Trade.size": {
+        "median": 35.07637,
+        "min": 33.664495,
+        "max": 38.001225,
+        "stdev": 1.485886739309944,
+        "cv": 0.042361474100938726,
+        "runs": [
+          38.001225,
+          34.524475,
+          36.720195,
+          34.68531,
+          35.07637,
+          36.08996,
+          33.664495
+        ]
+      },
+      "Position.size": {
+        "median": 46.052535,
+        "min": 44.640885,
+        "max": 66.09512,
+        "stdev": 7.753705040379849,
+        "cv": 0.16836651967974942,
+        "runs": [
+          66.09512,
+          44.679775,
+          46.052535,
+          46.06938,
+          45.33668,
+          48.196185,
+          44.640885
+        ]
+      }
+    },
+    "rust": {
+      "Order.size": {
+        "median": 125.115695,
+        "min": 118.16503,
+        "max": 132.67126,
+        "stdev": 4.589309342890326,
+        "cv": 0.03668052471666585,
+        "runs": [
+          118.16503,
+          122.331055,
+          128.36175,
+          127.022365,
+          124.833145,
+          125.115695,
+          132.67126
+        ]
+      },
+      "Trade.size": {
+        "median": 130.090005,
+        "min": 127.866395,
+        "max": 135.85918,
+        "stdev": 3.33733500927369,
+        "cv": 0.02565404628336889,
+        "runs": [
+          134.532985,
+          134.43249,
+          135.85918,
+          130.090005,
+          127.95049,
+          130.00217,
+          127.866395
+        ]
+      },
+      "Position.size": {
+        "median": 78.76659,
+        "min": 77.607835,
+        "max": 82.73484,
+        "stdev": 1.846151317538092,
+        "cv": 0.023438253675042833,
+        "runs": [
+          77.607835,
+          78.095405,
+          80.75024,
+          78.76659,
+          82.73484,
+          78.4731,
+          80.650935
+        ]
+      },
+      "_core.order": {
+        "median": 67.612125,
+        "min": 65.90232,
+        "max": 73.393965,
+        "stdev": 2.5073731581700986,
+        "cv": 0.037084667257094764,
+        "runs": [
+          67.612125,
+          66.630315,
+          67.93826,
+          67.36084,
+          65.90232,
+          73.393965,
+          69.630275
+        ]
+      },
+      "_core.order_size_is_float": {
+        "median": 51.95615,
+        "min": 49.5316,
+        "max": 55.312205,
+        "stdev": 2.0709146000890306,
+        "cv": 0.03985889254860167,
+        "runs": [
+          54.821285,
+          51.846675,
+          49.5316,
+          55.312205,
+          52.42932,
+          50.769245,
+          51.95615
+        ]
+      },
+      "_core.trade_source": {
+        "median": 75.29971,
+        "min": 73.470355,
+        "max": 78.745065,
+        "stdev": 2.016406101207519,
+        "cv": 0.0267784046075014,
+        "runs": [
+          77.244855,
+          77.674735,
+          78.745065,
+          73.731985,
+          73.470355,
+          75.281945,
+          75.29971
+        ]
+      },
+      "_core.trade_size_is_float": {
+        "median": 53.24722,
+        "min": 50.17965,
+        "max": 54.877695,
+        "stdev": 1.5986997871447486,
+        "cv": 0.03002409866927792,
+        "runs": [
+          50.17965,
+          52.715265,
+          54.877695,
+          54.796045,
+          52.34573,
+          53.298575,
+          53.24722
+        ]
+      },
+      "_core.position_size": {
+        "median": 45.72115,
+        "min": 43.37401,
+        "max": 46.490905,
+        "stdev": 1.0959733376145178,
+        "cv": 0.023970817392268518,
+        "runs": [
+          43.37401,
+          46.490905,
+          46.251595,
+          45.53317,
+          46.297035,
+          44.82542,
+          45.72115
+        ]
+      }
+    },
+    "state_evidence": {
+      "output": "6714e717aea7934cda3b2e03b9a509ecfaee8e4b32a54d761d693bccd42807a9",
+      "state": {
+        "pending_orders": [
+          {
+            "size": 3.0,
+            "limit": 1.0,
+            "stop": null,
+            "sl": null,
+            "tp": null,
+            "is_contingent": false
+          }
+        ],
+        "active_trades": [
+          {
+            "size": 7,
+            "entry_price": 100.18962667304643,
+            "entry_bar": 1,
+            "exit_price": null,
+            "exit_bar": null
+          }
+        ],
+        "position": {
+          "size": 7,
+          "is_long": true,
+          "is_short": false
+        }
+      },
+      "state_fingerprint": "25b90cd6cd83806d3197bb5c8155caf7cdbe3a223156d053f008695dbb86e9ca"
+    }
+  }
+}
