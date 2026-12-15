@@ -105,7 +105,8 @@ jobs:
       # The suite's custom entry point treats macOS's existing spawn warning as an error.
       - run: uv run --no-sync python -m unittest backtesting.test._test
 
-  # Python vs. Rust differential tests (#40). Not a required check yet (#47).
+  # Python vs. Rust differential tests and acceptance matrix (#40, #47).
+  # The owner enables this required check after teammate acceptance (#47).
   differential:
     needs: lint
     runs-on: ubuntu-latest
@@ -134,6 +135,17 @@ jobs:
           uv run --no-sync python -m pytest backtesting/test/test_differential.py -v -rs --tb=short \
             --hypothesis-profile="$HYPOTHESIS_PROFILE" --junitxml="$DIFF_FAILURE_DIR/junit.xml" \
             2>&1 | tee "$DIFF_FAILURE_DIR/pytest.log"
+      # Each committed #47 row runs both engines or explicitly classifies an unsupported
+      # feature/accepted difference. Unexpected outcomes fail the job; no skip/xfail.
+      - run: >-
+          uv run --no-sync python -m backtesting.test.test_issue47_acceptance
+          --output "$DIFF_FAILURE_DIR/acceptance.json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: differential-acceptance-attempt-${{ github.run_attempt }}
+          path: ${{ env.DIFF_FAILURE_DIR }}/acceptance.json
+          if-no-files-found: ignore
       # Fail on any skip: a skipped Python/Rust test would pass without running Rust
       - run: |
           uv run --no-sync python - "$DIFF_FAILURE_DIR/junit.xml" <<'EOF'

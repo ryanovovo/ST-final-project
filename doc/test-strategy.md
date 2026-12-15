@@ -297,7 +297,7 @@ Oracle 是 `master` 上的 Python 引擎**實際的行為**，不是文件描述
 - **比對**：離散行為（訂單順序、成交的 bar、交易數量、交易狀態）必須完全一致，浮點數依欄位設定誤差容忍（R17、R18）。Warning 要在一般與「視為錯誤」兩種設定下比對（R20）；例外比對類型與發生時機，並納入 #23 的固定案例（R21）。
 - **觀察的範圍**：除了最終結果，還需要逐根觀察待處理訂單與未平倉交易（R31）。分工是 #24 定義欄位、#40 實作擷取與比對、#47 逐批驗證。
 - **分批**：隨原生引擎的三批實作（#44、#45、#46）擴大輸入範圍。不支援的設定歸類為 unsupported，不算通過也不算不一致（R16）。
-- **框架的自我驗證**：先做 Python 對 Python 的比對，再用故意改壞的 Python 引擎確認框架抓得到差異。`test_differential.py` 目前改的是結果而不是引擎（`test_real_trade_and_entry_price_mutation`、`test_modified_equity_is_detected`），這一點還沒補上（`architecture.md` 7.6）。對 Rust 引擎則有下面的 cargo-mutants 量測。
+- **框架的自我驗證**：先做 Python 對 Python 的比對，再用故意改壞的 Python 引擎確認框架抓得到差異。`test_differential.py` 的 `test_real_trade_and_entry_price_mutation`、`test_modified_equity_is_detected` 改動擷取後的結果；#47 的 `test_issue47_acceptance.py` 另以 `framework.python_broker_mutation` 真正修改 Python `_Broker._open_trade` 的成交單位，確認比較器偵測到引擎行為差異。對 Rust 引擎則有下面的歷史 cargo-mutants 量測。
 
 **差分測試的強度（#49）。** 用 cargo-mutants 對 `rust/src/broker.rs` 產生 587 個 mutant（583 個可以編譯），再看比對 Python 與 Rust 的測試抓不抓得到。cargo-mutants 只能跑 `cargo test`，所以由 `benchmarks/cargo_mutants.py` 逐一套用 mutant、建置擴充模組、執行 Python 測試。細節與重現指令在 `benchmarks/results/cargo-mutants-0a26035.md`。
 
@@ -350,10 +350,10 @@ R33、R34 是量測工具的限制，以流程處理（CI 的門檻、獨立的 
 | 章節 | 內容 | 依賴 |
 |---|---|---|
 | 2 | 風險等級經全組確認 | #43 |
-| 2.4 | R30 產生器的覆蓋檢查（跳空以外的情境）；R31 在 `test_differential.py` 框架內的逐根擷取（目前由 `test_native.py` 與 `test_native_random.py` 比對） | #47 |
-| 2.3 | R28 的 `python -O` 已知差異由全組確認分類 | #47 |
-| 3、4 | 第 3 節的等價類別與第 4 節的邊界值對應到 Rust 引擎的固定或產生案例（承諾設定矩陣）。Python 引擎的測試已由 #77 補齊 | #47 |
-| 5.3 | 差分測試的結果：每批的案例數、不一致數、unsupported 數與分類；已知差異與修正紀錄 | #47 |
-| 5.3 | 框架的自我驗證：用故意改壞的 Python 引擎確認抓得到差異 | #47 |
+| 2.4 | Review #47 產生案例的方向／訂單種類覆蓋與固定邊界對應，以及新 `ObservedProgram` 在 broker step 後、策略動作前的逐根狀態比較；產生案例數與固定群組 subtests 分開 | #47 |
+| 2.3 | R28 的 `python -O` 差異已獲引擎負責人與 owner 接受；最終驗收 review 確認維持 7 項一致、1 項 known difference，不能算 matched／unsupported | #47 |
+| 3、4 | Review `test_issue47_acceptance.py` 的承諾設定矩陣、固定邊界與產生案例；來源與分類定義見 `issue-47-differential-validation.md` | #47 |
+| 5.3 | Review #47 驗收 JSON 的各批 matched／mismatch／unsupported／known difference，以及文件的已知差異與修正表 | #47 |
+| 5.3 | Review 已提交的 `framework.python_broker_mutation` 引擎故障偵測結果 | #47 |
 | 5.3 | PR #86、#91 合併後重新量測 cargo-mutants | #51 |
 | — | 效能評估（不屬於本文件，放在期末報告的其他章節） | #50 |

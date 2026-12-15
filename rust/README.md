@@ -244,14 +244,17 @@ future revision; record fresh checks in the PR that changes the target.
 
 `backtesting/test/test_differential.py` compares the Python and Rust engines on
 generated inputs. Build the native module first, as above: the tests that run
-Rust skip without it. The CI job `differential` runs the same commands, and also
-fails if any test is skipped:
+Rust skip without it. The #47 acceptance inventory fails when the native module
+is absent. The CI job `differential` runs the same commands; it rejects skipped
+pytest items, and the inventory fails on any skipped native evidence:
 
 ```sh
 uv run --no-sync python -c "import backtesting._native"
 DIFF_FAILURE_DIR=diff-failures uv run --no-sync python -m pytest \
     backtesting/test/test_differential.py -v -rs --tb=short \
     --hypothesis-profile=ci --junitxml=diff-failures/junit.xml
+uv run --no-sync python -m backtesting.test.test_issue47_acceptance \
+    --output diff-failures/acceptance.json
 ```
 
 The Hypothesis profiles are defined in `backtesting/test/conftest.py`:
@@ -274,6 +277,21 @@ tests that save their input to `DIFF_FAILURE_DIR`. To replay a failure, run the
 `ci` command above on the same commit; it repeats the same examples. A failing
 Hypothesis test also prints a `@reproduce_failure(...)` decorator in `pytest.log`;
 add it to the test temporarily to rerun exactly that example.
+
+### Committed acceptance inventory (#47)
+
+[`test_issue47_acceptance.py`](../backtesting/test/test_issue47_acceptance.py)
+assigns one stable ID and one classification to each supported settings case,
+fixed evidence group, exact #23 oracle scenario and explicit unsupported case.
+Run it with `--list` to inspect IDs or `--case '<exact-ID>'` to replay a row.
+The JSON includes the source commit, dirty-tree indicator, source digests,
+settings, classifications and per-batch totals. Fixed-group subtest counts,
+pytest items, Hypothesis examples and random-program inputs are separate units.
+The `python -O` case retains the accepted raw mismatch as `known_difference`,
+not matched or unsupported. See the
+[acceptance matrix and results](../doc/issue-47-differential-validation.md).
+CI publishes the report for review; making `differential` a required branch
+check remains the owner action after formal #47 acceptance.
 
 ### Random strategy programs (#46, #47)
 

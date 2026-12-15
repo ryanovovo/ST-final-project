@@ -50,12 +50,22 @@
 - **待處理訂單**：必須在回測執行期間擷取 broker 或策略可觀察的訂單狀態，包含訂單類型、價格條件、數量及順序；不能只依靠最終 `_trades` 判斷。
 - **未平倉交易與持倉**：需要逐根擷取可觀察的交易、持倉與部位狀態，驗證交易建立、更新、部分平倉及結束的時機。
 - **Cash、Equity 與其他帳務狀態**：使用引擎提供的狀態或測試用觀察介面，在相同 K 棒的 broker step 完成後、`Strategy.next()` 執行前擷取，兩個引擎必須使用相同觀察時點；不得把最終績效指標視為完整的逐根帳務紀錄。
-- **Margin**：列為 #46 第三批驗證項目。`_RustBroker.margin_available` 觀察介面已隨 PR #91（合併提交 `8d91d46`）提供。`test_native.py` 的 `AccountingProgram` 與 `test_native_random.py` 已在 `Strategy.next()` 逐根記錄並比較 Python 與 Rust 的可用保證金（相對誤差 `1e-10`、絕對誤差 `1e-8`）。`test_differential.py` 的 Hypothesis 差分框架尚未納入 Margin 逐根比對，由 #47／#88 追蹤。正式規格仍要求在相同 K 棒、相同觀察時點比較，容忍值為相對誤差 `1e-9`、絕對誤差 `1e-6`。
+- **Margin**：列為 #46 第三批驗證項目。`_RustBroker.margin_available` 觀察介面已隨 PR #91（合併提交 `8d91d46`）提供。`test_native.py` 的 `AccountingProgram` 與 `test_native_random.py` 已在 `Strategy.next()` 逐根記錄並比較 Python 與 Rust 的可用保證金（相對誤差 `1e-10`、絕對誤差 `1e-8`）。`test_differential.py` 的基本 adapter 比較最終結果；#47 的 `test_issue47_acceptance.py` 使用 `ObservedProgram`，在每根 `Strategy.next()` 的任何策略動作前擷取 Cash、Equity、Margin、訂單與未平倉交易，並將觀察紀錄連同統計結果交給同一比對器。固定設定矩陣及 Hypothesis 產生案例均使用此觀察方式。正式規格仍要求在相同 K 棒、相同觀察時點比較，容忍值為相對誤差 `1e-9`、絕對誤差 `1e-6`。
 - **例外與警告**：記錄例外類型、發生階段（init／run）及發生 bar；一般警告記錄類別、次數與發生 bar。使用 `warnings.simplefilter('error')` 時，warning 轉為例外，必須比較例外類型及發生 bar；若事件發生在逐根執行前，bar 記為不適用。依第 6 節處理不支援情境。
+
+事件的 bar 使用輸入資料的**零起算位置**。逐根迴圈開始前（例如
+`Strategy.init()`）發生的事件記為不適用（`None`）；進入迴圈後，
+從 `Backtest.run()` 當下的 `i` 取得位置。迴圈結束後的收尾 broker step、
+未平倉 warning 或統計計算仍沿用最後處理的 bar，不額外加一，也不改記為
+`None`。`error_stage="run"` 包含策略初始化、逐根執行與收尾，須和 bar
+一起解讀。實際跨引擎的保證金 warning／warnings-as-errors、迴圈後 warning
+及已成交單取消例外，由 `test_differential.py` 的
+`test_rust_warning_bar_matches_python` 與
+`test_rust_filled_order_exception_bar_matches_python` 驗證。
 
 Issue #24 定義應觀察與比較的欄位，Issue #40 負責實作資料擷取與比對框架，Issue #47 依 Rust 各批次實際支援範圍執行驗證。
 
-目前差分框架主要比較 `run()` 的回傳結果及 `_equity_curve`；待處理訂單、未平倉交易等逐根狀態須另外擷取並驗證。在相應測試完成前，不得宣稱已完成完整逐根驗證。
+基本 adapter 比較 `run()` 的回傳結果及 `_equity_curve`；驗收模組另外擷取上述每根策略動作前的狀態，因此可驗證該觀察時點的逐根一致性。這不代表記錄了 broker step 內的所有中途狀態；warning callback 的可觀察佇列與重入另由固定 native 案例驗證，驗收矩陣列出其測試入口。
 
 ### 2.2 Equity 衍生指標的比對
 
