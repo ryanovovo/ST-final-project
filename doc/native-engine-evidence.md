@@ -1,8 +1,8 @@
 # 原生引擎：報告與簡報材料
 
-整理日期：2026-12-10；2026-12-17 更新驗收狀態（Asia/Taipei）。供 [#43](https://github.com/ryanovovo/ST-final-project/issues/43) 與 [#51](https://github.com/ryanovovo/ST-final-project/issues/51) 彙整使用；只涵蓋 @fakraze 負責的架構、profiling、原生引擎與 fuzz 證據。正式差分驗收（#47）已完成，最終效能評估與全組 review 仍分別由 #50、#43/#51 追蹤。
+整理日期：2026-12-10；2026-12-17 更新驗收狀態（Asia/Taipei）。供 [#43](https://github.com/ryanovovo/ST-final-project/issues/43) 與 [#51](https://github.com/ryanovovo/ST-final-project/issues/51) 彙整使用；只涵蓋 @fakraze 負責的架構、profiling、原生引擎與 fuzz 證據。正式差分驗收（#47）與最終效能評估（#50）已完成，全組 review 由 #43/#51 追蹤。
 
-> **2026-12-17 狀態：** #47 的驗收矩陣由 [PR #108](https://github.com/ryanovovo/ST-final-project/pull/108) 於 2026-12-15 合併為 [`997716d`](https://github.com/ryanovovo/ST-final-project/commit/997716d309d0d8743999346d90e15fb55d03250c)。Repo owner 同日關閉 #45、#46、#47、#88，並把 `differential` 設為 `master` 的 required check（[結案紀錄](https://github.com/ryanovovo/ST-final-project/issues/47)）。驗收清單共 231 列：223 列一致、1 列已知差異（`python -O`）、6 列明確不支援、1 列框架靈敏度（偵測到改壞的引擎），0 列不一致或失敗；明細見[驗收文件](issue-47-differential-validation.md)。#50 仍未完成。
+> **2026-12-17 狀態：** #47 的驗收矩陣由 [PR #108](https://github.com/ryanovovo/ST-final-project/pull/108) 於 2026-12-15 合併為 [`997716d`](https://github.com/ryanovovo/ST-final-project/commit/997716d309d0d8743999346d90e15fb55d03250c)。Repo owner 同日關閉 #45、#46、#47、#88，並把 `differential` 設為 `master` 的 required check（[結案紀錄](https://github.com/ryanovovo/ST-final-project/issues/47)）。驗收清單共 231 列：223 列一致、1 列已知差異（`python -O`）、6 列明確不支援、1 列框架靈敏度（偵測到改壞的引擎），0 列不一致或失敗；明細見[驗收文件](issue-47-differential-validation.md)。#50 的結果見[效能分析](../benchmarks/results/issue-50-analysis.md)（PR #109）。
 >
 > 第 1 到 4 節的表格保留各來源版本當時的證據與限制，其中「不取代 #47 驗收」等說明是當時的口徑，不代表 #47 目前仍未完成。
 
@@ -92,7 +92,7 @@ uv run --no-sync python -m backtesting.test.test_native_random --case 294
 - Callable commission、把 Python bar loop 移入 Rust、zero-copy、結果 pickle 仍延後。支援 dtype 與數值限制以對應版本的 [rust/README.md](../rust/README.md) 為準。
 - Fuzz 模型生成市價單與平倉動作，沒有生成 limit／stop／SL/TP；不能把 fuzz inputs 數當作條件單覆蓋率。條件單靠固定對照與 #47 的差分輸入驗證，後者在 #45 範圍為 63/63 列一致。
 - `pending.contains` 與線性 remove 仍可能造成掛單多時 O(n²)。Python oracle 的 `_process_orders` 也逐單以 `order not in self.orders` 查找並以 `self.orders.remove(order)` 移除，具有相同的線性查找／移除複雜度；#50 需記錄 queue 規模再解讀效能，不在本次證據整理中宣稱已最佳化。
-- #52 將 #44/#45 正式差分驗收排在 12/6、#46/#23 排在 12/13；正式驗收最後在 12/14 完成 review、12/15 合併（`997716d`），晚於原訂日期；案例數、不一致分類、已知差異記錄在[驗收文件](issue-47-differential-validation.md)，required check 已於 12/15 設定。#48 的差分 CI job 已隨 #80（`0a26035`）合併；job 存在與正式全範圍驗收是不同證據。#49 的 [PR #98](https://github.com/ryanovovo/ST-final-project/pull/98) 記錄指定舊版本的 mutation score；其指出的 B5 同根 SL/TP 端點與保證金上限已有 #91 的固定 native 回歸補強（見第 4 節），不據此改寫歷史 score。#50 的最終效能（[PR #109](https://github.com/ryanovovo/ST-final-project/pull/109) 尚未合併，目前為 changes requested）與 #43/#51 全組 review 仍待完成。
+- #52 將 #44/#45 正式差分驗收排在 12/6、#46/#23 排在 12/13；正式驗收最後在 12/14 完成 review、12/15 合併（`997716d`），晚於原訂日期；案例數、不一致分類、已知差異記錄在[驗收文件](issue-47-differential-validation.md)，required check 已於 12/15 設定。#48 的差分 CI job 已隨 #80（`0a26035`）合併；job 存在與正式全範圍驗收是不同證據。#49 的 [PR #98](https://github.com/ryanovovo/ST-final-project/pull/98) 記錄指定舊版本的 mutation score；其指出的 B5 同根 SL/TP 端點與保證金上限已有 #91 的固定 native 回歸補強（見第 4 節），不據此改寫歷史 score。#50 的最終效能由 [PR #109](https://github.com/ryanovovo/ST-final-project/pull/109) 完成，#43/#51 的全組 review 仍待完成。
 
 ## 6. 簡報建議順序
 
@@ -102,4 +102,4 @@ uv run --no-sync python -m backtesting.test.test_native_random --case 294
 2. **以量測決定工作**：展示 100k bars 的兩個 workload profiling；把模型上限與實測倍率分開。
 3. **用反例說明測試設計**：float32 觸價差異、同根重跑、warning callback 的中途 queue 狀態，對應等價類別、邊界與風險。
 4. **證據互補**：固定對照、Hypothesis 差分、Rust 單元測試、fuzz 重放、刻意修改偵測，各說明覆蓋範圍與盲點。
-5. **交付與限制**：展示來源提交與 CI，引用已完成的 #47 正式驗收；#50 效能結果完成前標示為待補，不以本機固定案例或 profiling 模型代替最終結論。
+5. **交付與限制**：展示來源提交與 CI，引用 #47 的正式驗收與 #50 的效能分析，不以本機固定案例或 profiling 模型代替最終結論。

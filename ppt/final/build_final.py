@@ -362,9 +362,9 @@ def draw_limits(s):
         ('Evidence', 'Finite cases, not a proof', 'Widen the generated inputs'),
         ('Rust mutants', 'Last measured at 0a26035', 'Rerun on current master'),
         ('Known difference', 'size=2.5 under python -O', 'Accepted and documented'),
-        ('Speed', 'Order proxies rebuilt on access', 'Keep proxies alive, measure again'),
+        ('Speed', 'Order proxies rebuilt on access', 'Keep proxies (8× in a test)'),
         ('Memory', f'Peak increase {low:.1f}–{high:.1f}× Python', 'Profile the heap'),
-        ('Second machine', 'Comparison pending (#50)', 'Finish the final evaluation'),
+        ('Benchmarks', 'Build profile not recorded', 'Rerun as a release build'),
     ], (1.75, 3.45, 3.4), 0.8, 2.15, 0.42, size=14, accents={(6, 1): ORANGE})
 
 
@@ -523,8 +523,10 @@ SLIDES = [
             f"最值得看的是右邊下單最多的情況。引擎這一段從 {P['engine_s']:.0f} 秒降到 {R['engine_s']:.1f} 秒，"
             f"大約 {PERF['engine_x']:.1f} 倍。可是策略這一段從 {P['strategy_s']:.1f} 秒變成 {R['strategy_s']:.1f} 秒，"
             f"所以總時間只快了大約 {PERF['e2e_x']:.0f} 倍。成本沒有消失，是從引擎搬到了策略。",
-            '原因是什麼？組員用 profiler 看，主要是策略每次讀取訂單清單，Python 端的 order 物件都要重新建立一次。'
-            '快取用的是弱參考，清單一丟掉，物件就被回收，下次又要重來。在 profiler 底下，這大約占策略時間的四分之三。'
+            '原因是什麼？主要是策略每次讀取訂單清單，Python 端的 order 物件都要重新建立一次。'
+            '快取用的是弱參考，清單一丟掉，物件就被回收，下次又要重來。'
+            '我們在另一台機器上做了實驗：讓這些物件不被回收，多出來的策略時間少了 88%，'
+            '總時間從快 2 倍變成快 8 倍。這只是實驗，引擎還沒有這樣改。'
             '所以下一步要改的不是撮合，而是兩個語言之間的介面。',
         ],
         'sources': 'benchmarks/results/python-0.6.6-59-g5fed0c5-*.json、rust-0.6.6-59-g5fed0c5-*.json（PR #105；'
@@ -534,9 +536,11 @@ SLIDES = [
                    f"總時間 {PERF['e2e_x']:.2f}×。"
                    '口徑限制：runner 把 Python 的 new_order 算進引擎段，Rust 的下單則留在策略段，'
                    '所以引擎段倍率是分段時間比，不是 Rust 核心的獨立加速。'
-                   'JSON 沒有記錄原生模組是否為 release 建置、CPU 型號與機器是否閒置，不能說成 release 版本的效能。'
-                   '重建 proxy 的原因：ryanovovo 在 PR #109 的 review，1 萬根 cProfile，_order 占 next() 累計時間約 75%，'
-                   '只引用比例。PR #109 尚未合併，其微基準數字沒有使用。',
+                   '這兩份 JSON 沒有記錄原生模組是否為 release 建置、CPU 型號與機器是否閒置，不能說成 release 版本的效能。'
+                   '重建 proxy 的原因：ryanovovo 在 PR #109 的 review 以 cProfile 指出；實驗見 '
+                   'benchmarks/results/issue-50-analysis.md 2.1、2.2（i5-11300H，release 建置，3 次中位數）：'
+                   '一百萬根 Python 446.09 s、Rust 219.06 s（2.04×）、保留 proxy 53.30 s（8.37×），'
+                   '三者交易數與最終資金相同；保留 proxy 沒有跑過差分測試。',
     },
     {
         'title': 'Limits and Future Work',
@@ -544,14 +548,14 @@ SLIDES = [
         'speech': [
             '最後說明限制。第一，我們驗證的是有限的案例，不是數學證明，只能說在列出的範圍內沒有找到不一致。'
             '第二，Rust 的 mutation score 是舊版本的數字。之後我們已經針對漏掉的邊界補了案例，但還沒重跑。',
-            '效能方面，優先要做的是讓 order 物件不要一直重建，再重新量測。'
+            '效能方面，優先要做的是讓 order 物件不要一直重建，改完要重新跑一次差分驗收。'
             f"記憶體也要注意，Rust 版的峰值增加量是 Python 的 {PERF['memory_range'][0]:.1f} 到 "
             f"{PERF['memory_range'][1]:.1f} 倍，來源還需要用 heap profiler 確認。",
-            '第二台機器的效能比較還在進行中，所以剛才的倍率只代表一台機器。',
+            '下單最多的情況，我們在兩台機器上都得到大約 2 倍的加速，但第一台沒有記錄是不是 release 建置。',
         ],
         'sources': 'doc/issue-47-differential-validation.md「Historical evidence and limits」；'
                    'doc/test-strategy.md 5.3、第 6 節；PR #91（補上的 B5 與保證金邊界案例）；'
-                   '效能 JSON 同上一頁；issue #50 與 PR #109（open，changes requested）。',
+                   '效能 JSON 同上一頁；benchmarks/results/issue-50-analysis.md 2.2 與第 3 節（PR #109）。',
     },
     {
         'title': 'Conclusion',
