@@ -2,7 +2,7 @@
 
 整理日期：2026-12-10；2026-12-17 更新驗收狀態（Asia/Taipei）。供 [#43](https://github.com/ryanovovo/ST-final-project/issues/43) 與 [#51](https://github.com/ryanovovo/ST-final-project/issues/51) 彙整使用；只涵蓋 @fakraze 負責的架構、profiling、原生引擎與 fuzz 證據。正式差分驗收（#47）與最終效能評估（#50）已完成，全組 review 由 #43/#51 追蹤。
 
-> **2026-12-17 狀態：** #47 的驗收矩陣由 [PR #108](https://github.com/ryanovovo/ST-final-project/pull/108) 於 2026-12-15 合併為 [`997716d`](https://github.com/ryanovovo/ST-final-project/commit/997716d309d0d8743999346d90e15fb55d03250c)。Repo owner 同日關閉 #45、#46、#47、#88，並把 `differential` 設為 `master` 的 required check（[結案紀錄](https://github.com/ryanovovo/ST-final-project/issues/47)）。驗收清單共 231 列：223 列一致、1 列已知差異（`python -O`）、6 列明確不支援、1 列框架靈敏度（偵測到改壞的引擎），0 列不一致或失敗；明細見[驗收文件](issue-47-differential-validation.md)。#50 的結果見[效能分析](../benchmarks/results/issue-50-analysis.md)（PR #109）。
+> **2026-12-17 狀態：** #47 的驗收矩陣由 [PR #108](https://github.com/ryanovovo/ST-final-project/pull/108) 於 2026-12-15 合併為 [`997716d`](https://github.com/ryanovovo/ST-final-project/commit/997716d309d0d8743999346d90e15fb55d03250c)。Repo owner 同日關閉 #45、#46、#47、#88，並把 `differential` 設為 `master` 的 required check（[結案紀錄](https://github.com/ryanovovo/ST-final-project/issues/47)）。驗收清單共 231 列：223 列一致、1 列已知差異（`python -O`）、6 列明確不支援、1 列框架靈敏度（偵測到改壞的引擎），0 列不一致或失敗；明細見[驗收文件](issue-47-differential-validation.md)。#50 的結果見[效能分析](https://github.com/ryanovovo/ST-final-project/blob/53e778a/benchmarks/results/issue-50-analysis.md)（PR #109）。
 >
 > 第 1 到 4 節的表格保留各來源版本當時的證據與限制，其中「不取代 #47 驗收」等說明是當時的口徑，不代表 #47 目前仍未完成。
 

@@ -252,7 +252,7 @@ Rust 核心透過 PyO3 與 maturin 建置，負責訂單佇列與撮合、開倉
 
 ## 7. 效能評估
 
-> 本章是 #50 的摘要，完整的方法、表格與限制見[效能分析](../benchmarks/results/issue-50-analysis.md)（PR #109）。端到端與跨語言成本在不同的機器上量測，絕對時間不能互相比較。
+> 本章是 #50 的摘要，完整的方法、表格與限制見[效能分析](https://github.com/ryanovovo/ST-final-project/blob/53e778a/benchmarks/results/issue-50-analysis.md)（PR #109）。端到端與跨語言成本在不同的機器上量測，絕對時間不能互相比較。
 
 ### 7.1 方法
 
