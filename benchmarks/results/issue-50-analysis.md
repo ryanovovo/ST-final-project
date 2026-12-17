@@ -1,145 +1,165 @@
-# Issue #50：Python／Rust 效能與 API 邊界分析
+# Issue #50：Python／Rust 效能與跨語言成本分析
 
 ## 結論
 
-在相同 commit、資料、參數與輸出下，Rust 引擎的端到端中位數比 Python 快
-**1.44–2.36×**；本次針對已初始化 Broker 的微基準則顯示，每根 K 棒的 Broker
-處理由 **1,654.5 ns 降至 272.0 ns（6.08×）**。兩者並不矛盾：端到端時間還包含
-策略、資料切片與統計產生，這些共同成本會稀釋 Broker 的加速。
+1. **總時間快 1.44–2.36 倍。** 三種工作負載、三種資料量，Rust 引擎都比 Python 快，交易數與最終資金完全相同。
+2. **下單多的時候，成本從引擎移到了策略。** 100 萬根 `bracket_orders` 的引擎階段從 137.1 秒降到 6.4 秒（21.5 倍），策略階段卻從 3.2 秒增加到 62.8 秒（慢 19.5 倍），所以總時間只快 1.97 倍。
+3. **多出的成本主要來自重複建立 order proxy。** 策略每次讀取 `self.orders`，所有 proxy 都要重新建立。在實驗中讓 proxy 不被回收，`next()` 多出的時間減少 88%，總時間相對於 Python 的加速從 2.04 倍提高到 8.37 倍。
+4. **記憶體用得較多。** Rust 引擎的峰值 RSS 增量是 Python 的 1.46–2.73 倍，原因還沒確認。
 
-代價是目前 Rust 引擎的峰值 RSS 增量較高，為 Python 的 **1.46–2.73×**。此外，
-`Order.size`、`Trade.size` 與 `Position.size` 這類細粒度公開屬性每次都跨越
-Python/Rust 邊界，因此單次讀取比純 Python 物件慢；應避免在策略熱迴圈中重複讀取
-相同屬性，或把批次工作留在 Rust 內部。
+`noop` 與 `sma_cross` 的策略階段在兩個引擎差不多，總加速較低是因為迴圈、策略與統計仍留在 Python，稀釋了 broker 的加速。`bracket_orders` 不是稀釋，而是保留 Python 迴圈與策略介面所付出的跨語言成本。
 
-## 環境與 Release 模組驗證
+## 資料來源與環境
 
-本次微基準在 `perf/issue-50-final`、commit
-`c3a6ad838337c3f490df13eb7118980d9d795c12` 執行。
+本文的數字來自不同的機器。**不同機器的絕對時間不能直接比較，只比較同一台機器上成對的結果。**
 
-| 項目 | 值 |
-|---|---|
-| CPU | 12th Gen Intel Core i5-12500H，16 logical CPUs |
-| OS | WSL2 Linux 6.18.58.1，glibc 2.35，x86_64 |
-| Python | 3.12.16，Clang 23.1.3 |
-| Rust | rustc 1.100.0 (2026-11-09) |
-| Python 套件來源 | `/home/yang/school-projects/ST-final-project/backtesting/__init__.py` |
-| 原生模組來源 | `/home/yang/school-projects/ST-final-project/backtesting/_native.cpython-312-x86_64-linux-gnu.so` |
-| 套件版本 | `0.6.7.dev66+gc3a6ad838` |
-| 編譯設定 | `maturin build --release`；ELF build-id `cdf733dc2184ea22c4837c248f8187b332f64e51` |
-| Wheel SHA-256 | `d5f05317f6123a323437c20c6b5fafcd63425b05fa5763c0e0795222710772f8` |
-| `_native` SHA-256 | `a07736c4d1bb23b7fa062b19ea8d6358d99b4a502b8d7621dec9a88d16087151` |
-| Wheel 內 `_native` SHA-256 | `a07736c4d1bb23b7fa062b19ea8d6358d99b4a502b8d7621dec9a88d16087151`（程式強制比對） |
-| 功能煙霧測試 | `create_broker` 建立 `backtesting._native.Broker`，cash=10000、equity buffer=4 |
+| 資料 | 端到端（第 1 節） | 跨語言成本（第 2 節） |
+|---|---|---|
+| 結果檔 | `python-`／`rust-0.6.6-59-g5fed0c5-*.json`（PR #105，@ryanovovo） | `issue-50-boundary-20261217T053253Z.json`（@fakraze） |
+| Commit | `5fed0c5` | `11a169d`（引擎原始碼與 `5fed0c5` 相同） |
+| CPU | 未記錄型號，20 個邏輯核心 | 11th Gen Intel Core i5-11300H @ 3.10GHz，8 個邏輯核心 |
+| 系統 | WSL2 Linux 6.18.33.2，glibc 2.43 | WSL2 Linux 5.15.167.4，glibc 2.35 |
+| Python | 3.12.14 | 3.12.16 |
+| Rust 建置 | 未記錄 | rustc 1.100.1，release；載入的 `.so` 與 cargo 的 release 產物 SHA-256 相同 |
+| Tracked files | 乾淨 | 乾淨 |
 
-先用 `uv sync --locked` 還原鎖定相依套件，再以 `--no-deps` 安裝 Wheel。因 repo
-根目錄中的舊 Dev `.so` 會遮蔽 site-packages，量測前將已安裝 Wheel 內、雜湊相同的
-Release `.so` 放入原始碼樹的忽略建置產物位置。沒有修改 Python 或 Rust 引擎原始碼。
+## 1. 端到端結果
 
-## 端到端既有基準
+總時間是 5 次執行的中位數。引擎與策略欄來自另外一次插樁執行，所以各階段相加不會剛好等於總時間。單位都是秒。
 
-下表只比較相同 commit `5fed0c5`、同機器所產生的
-`python-0.6.6-59-g5fed0c5-20261211T054043Z.json` 與
-`rust-0.6.6-59-g5fed0c5-20261211T054933Z.json`。每格為 5 次執行的中位數。
+| 工作負載 | K 棒數 | 總時間 Python | 總時間 Rust | 加速 | 引擎 Python | 引擎 Rust | 策略 Python | 策略 Rust |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `noop` | 10,000 | 0.020 | 0.013 | **1.57×** | 0.014 | 0.006 | 0.001 | 0.001 |
+| `noop` | 100,000 | 0.139 | 0.059 | **2.36×** | 0.128 | 0.048 | 0.006 | 0.006 |
+| `noop` | 1,000,000 | 1.442 | 0.627 | **2.30×** | 1.286 | 0.465 | 0.062 | 0.059 |
+| `sma_cross` | 10,000 | 0.051 | 0.036 | **1.44×** | 0.031 | 0.013 | 0.010 | 0.011 |
+| `sma_cross` | 100,000 | 0.419 | 0.263 | **1.59×** | 0.298 | 0.121 | 0.095 | 0.109 |
+| `sma_cross` | 1,000,000 | 4.120 | 2.642 | **1.56×** | 2.987 | 1.231 | 0.956 | 1.072 |
+| `bracket_orders` | 10,000 | 1.103 | 0.593 | **1.86×** | 1.040 | 0.049 | 0.028 | 0.514 |
+| `bracket_orders` | 100,000 | 14.963 | 7.391 | **2.02×** | 14.423 | 0.661 | 0.336 | 6.471 |
+| `bracket_orders` | 1,000,000 | 141.973 | 72.035 | **1.97×** | 137.108 | 6.371 | 3.230 | 62.828 |
 
-| 工作負載 | Bars | Python (s) | Rust (s) | Rust 加速 | Python RSS (MiB) | Rust RSS (MiB) | Rust/Python RSS |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| noop | 10,000 | 0.0202 | 0.0128 | 1.57× | 1.71 | 2.59 | 1.51× |
-| noop | 100,000 | 0.1387 | 0.0588 | 2.36× | 8.38 | 19.45 | 2.32× |
-| noop | 1,000,000 | 1.4419 | 0.6265 | 2.30× | 70.19 | 191.60 | 2.73× |
-| sma_cross | 10,000 | 0.0512 | 0.0356 | 1.44× | 2.25 | 3.41 | 1.51× |
-| sma_cross | 100,000 | 0.4189 | 0.2633 | 1.59× | 13.83 | 21.81 | 1.58× |
-| sma_cross | 1,000,000 | 4.1196 | 2.6423 | 1.56× | 125.32 | 207.00 | 1.65× |
-| bracket_orders | 10,000 | 1.1027 | 0.5926 | 1.86× | 3.40 | 5.11 | 1.50× |
-| bracket_orders | 100,000 | 14.9630 | 7.3907 | 2.02× | 34.21 | 50.45 | 1.47× |
-| bracket_orders | 1,000,000 | 141.9733 | 72.0349 | 1.97× | 349.64 | 509.83 | 1.46× |
+**階段的歸類。** `run_baseline.py` 只從策略階段扣除 Python 引擎的 `new_order`，Rust 的下單時間仍算在策略階段；引擎階段也包含 Python 的逐根迴圈。因此 21.5 倍是階段時間的比值，不是 Rust 核心單獨的加速。總時間不受歸類影響。
 
-三份歷史 Python JSON 涵蓋 macOS arm64、兩個 WSL2 x86_64 環境與不同 commit。
-它們保留為跨機器趨勢資料，但不能把時間差直接歸因於引擎：硬體、OS、Python 版本及
-程式版本同時改變。上述速度比只使用同機、同 commit 的成對資料。
+**和 profiling 估計的關係。** [#12 的分析](issue-12-analysis.md)估計 broker 占 `bracket_orders` 約 94% 的時間，只換 broker 的加速上限約 17 倍。這個模型假設其餘成本不變，但移植增加了跨語言成本，所以實際的總加速遠低於上限。
 
-## Broker 與公開 API 微基準
+### 記憶體
 
-工具：`benchmarks/profile_boundary.py`；修正後的完整結果：
-`benchmarks/results/issue-50-boundary-20261214T164625762543Z.json`。第一輪
-`issue-50-boundary.json` 保持原樣。工具預設以 UTC timestamp 產生新檔，且無論預設或
-`--output` 都使用 exclusive create；目標存在時會在量測前失敗，不會覆寫結果。
+峰值 RSS 增量的中位數（MiB）：
 
-### 方法與公平性
+| 工作負載 | K 棒數 | Python | Rust | Rust／Python |
+|---|---:|---:|---:|---:|
+| `noop` | 10,000 | 1.7 | 2.6 | 1.51× |
+| `noop` | 100,000 | 8.4 | 19.4 | 2.32× |
+| `noop` | 1,000,000 | 70.2 | 191.6 | 2.73× |
+| `sma_cross` | 10,000 | 2.3 | 3.4 | 1.51× |
+| `sma_cross` | 100,000 | 13.8 | 21.8 | 1.58× |
+| `sma_cross` | 1,000,000 | 125.3 | 207.0 | 1.65× |
+| `bracket_orders` | 10,000 | 3.4 | 5.1 | 1.50× |
+| `bracket_orders` | 100,000 | 34.2 | 50.5 | 1.47× |
+| `bracket_orders` | 1,000,000 | 349.6 | 509.8 | 1.46× |
 
-- 兩引擎使用完全相同的 100,000 根確定性 OHLC 資料、cash 與策略狀態。
-- 狀態包含一筆 7-unit 活躍交易及一筆 3-unit 未成交限價單。
-- Broker 測量只包住每次 `_Broker.next`／`_RustBroker.next`，排除 Backtest 建構與
-  最終統計；每個引擎先暖機一次，再獨立重建狀態執行 7 次。
-- 屬性測量先暖機 1,000 次；每組執行 200,000 次，共 7 組，回報中位數、標準差、
-  變異係數（CV）與所有 raw runs。
-- 每個 timed region 前 `gc.collect()`，量測期間停用 GC；計時器為
-  `time.perf_counter_ns()`。
-- `finalize_trades=False`，所以 `_trades` 的 closed-trade 數為 0；這不是活躍交易證據。
-  工具另外斷言並序列化每次執行的公開狀態：一筆 size=7、entry bar=1、尚未退出的
-  active trade；一筆 size=3、limit=1、非 contingent 的 pending order；以及 size=7
-  的 long Position。
-- Python/Rust 的 equity/closed-trades 輸出指紋均為 `60ca287d…d3e72a`，上述活躍
-  Broker 狀態指紋均為 `5b6ba34c…e8bf49`；7 次執行與兩引擎都必須一致，否則失敗。
+原因**沒有量測過**。一個推測是 `_RustBroker.set_prices` 把四欄行情用 `.tolist()` 轉成 Python list 再交給 Rust，造成暫時的高峰：100 萬根約 4 × 100 萬個 float，量級與 `noop` 的差距（約 121 MiB）接近。RSS 是整個程序的高水位，需要 heap profiler 才能確認。
 
-### 結果
+### 三台機器的 Python 基準
 
-| Broker 每棒 | 中位數 (ns) | 標準差 (ns) | CV |
-|---|---:|---:|---:|
-| Python | 1,654.5 | 33.0 | 1.99% |
-| Rust | 272.0 | 14.6 | 5.35% |
+Python 引擎的總時間（秒，中位數）。機器、系統與 commit 都不同，**差異不能歸因於程式**，只用來確認工作負載的相對成本在各機器上相近。
 
-Rust Broker 每棒快 **6.08×**。此值是「已有一筆交易與未成交單」的 broker-only
-成本，不應直接當成任意策略的端到端加速比。
+| 工作負載 | K 棒數 | macOS arm64，12 核心（`70ea0c2`） | WSL2，i5-12500H，16 核心（`107121a`，#9） | WSL2，20 核心（`5fed0c5`） |
+|---|---:|---:|---:|---:|
+| `noop` | 10,000 | 0.017 | 0.024 | 0.020 |
+| `noop` | 100,000 | 0.089 | 0.164 | 0.139 |
+| `noop` | 1,000,000 | 0.860 | 1.773 | 1.442 |
+| `sma_cross` | 10,000 | 0.034 | 0.060 | 0.051 |
+| `sma_cross` | 100,000 | 0.238 | 0.479 | 0.419 |
+| `sma_cross` | 1,000,000 | 2.303 | 4.769 | 4.120 |
+| `bracket_orders` | 10,000 | 0.813 | 1.285 | 1.103 |
+| `bracket_orders` | 100,000 | 10.867 | 18.015 | 14.963 |
+| `bracket_orders` | 1,000,000 | 103.887 | 166.196 | 141.973 |
 
-| 讀取操作 | Python 中位數 (ns) | Rust 公開 API (ns) | 直接 `_core` (ns) |
-|---|---:|---:|---:|
-| `Order.size` | 36.6 | 125.1 | `order`: 67.6；type flag: 52.0 |
-| `Trade.size` | 35.1 | 130.1 | `trade_source`: 75.3；type flag: 53.2 |
-| `Position.size` | 46.1 | 78.8 | `position_size`: 45.7 |
+## 2. 跨語言成本
 
-Rust 公開代理分別約為純 Python 的 **3.42×、3.71×、1.71×** 時間。`Order` 與
-`Trade` 的公開屬性需要一次資料呼叫加一次型別旗標呼叫；兩個 `_core` 中位數相加後
-幾乎可解釋公開 API 的總成本。`Position.size` 則是一個 `_core` 呼叫加 Python
-property 包裝。這表示主要成本不是 Rust 計算，而是細粒度 FFI 往返與 Python 物件轉換。
+工具是 [`profile_boundary.py`](../profile_boundary.py)。每個引擎、每次重複都在獨立的子程序執行，並輪流量測各引擎，避免機器狀態的變化只影響其中一方。`bracket_orders` 重複 3 次，其餘 7 次，都取中位數。
 
-## 記憶體解讀
+### 2.1 `bracket_orders` 的策略時間花在哪裡
 
-Rust 的 peak RSS 增量在所有 9 組既有基準都較高。noop 1,000,000 bars 的差距最大
-（191.60 vs 70.19 MiB），顯示 Rust 端持有的 per-bar buffer/跨語言資料副本在低策略
-成本時特別明顯。bracket workload 的絕對 RSS 也較高，但比例縮小到約 1.46×，因
-Python 端交易與統計物件本身已占用更多記憶體。RSS 是整個 process 的高水位，不能
-精確分解 allocator、NumPy/Pandas 與 Rust heap；需用 heap profiler 才能做歸因。
+把 `BracketOrders.next()` 拆成各種呼叫分別計時。100 萬根，共 200,000 次呼叫，每次平均有 210 張 SL／TP 單在佇列中。單位是秒：
 
-## 限制
+| 呼叫 | Python | Rust | 占多出時間 | Rust，保留 proxy（實驗） |
+|---|---:|---:|---:|---:|
+| `list(self.orders)` | 0.6 | 153.4 | 82.0% | 10.7 |
+| `order.is_contingent` | 7.9 | 19.3 | 6.1% | 19.0 |
+| `order.cancel()` | 0.5 | 0.1 | -0.2% | 0.1 |
+| 釋放 proxy | 0.3 | 19.8 | 10.5% | 0.2 |
+| `buy()`＋`sell()` | 2.9 | 6.0 | 1.6% | 3.7 |
+| **`next()` 合計** | **12.2** | **198.5** | **100%** | **33.6** |
 
-- 微基準測的是一種穩定狀態，沒有涵蓋大量成交、SL/TP 重處理或破產路徑。
-- `perf_counter_ns` 包裝器本身會對兩引擎加入相同的兩次 timer 呼叫；對很快的 Rust
-  路徑，其相對影響較大，因此 6.08× 是含共同探針成本的保守觀察值。
-- Python `Position.size` 有一次 OS scheduling outlier，CV 為 16.8%；報告使用中位數，
-  JSON 保留全部 runs。其餘公開/`_core` 測量 CV 約 2.3–4.2%。
-- Wheel 的 distribution metadata 是 `0.1.0`，專案原始碼版本是
-  `0.6.7.dev66+gc3a6ad838`；本報告以 commit、Wheel/`.so` 雜湊與 ELF build-id
-  識別實際測試產物，避免只靠版本字串。
-- 現有 `issue-50-boundary.json` 與
-  `issue-50-boundary-20261214T164625762543Z.json` 產生時，工具尚未把自身 SHA-256
-  寫入 JSON，因此不能用後來修改過的腳本雜湊冒充當時量測版本。從下一次新量測起，
-  JSON 的 `environment.benchmark_script` 會記錄實際執行腳本的相對路徑與 SHA-256。
+Rust 每次呼叫多花約 932 µs，其中讀取訂單清單占 82%，釋放 proxy 占 10.5%。下單本身只占 1.6%。
 
-## 重現指令
+原因是 `_RustBroker` 用 `WeakValueDictionary` 快取 proxy。策略用完 `self.orders` 的清單後，沒有其他地方引用這些 proxy，它們就被回收；下一次讀取時全部重建，每個都要跨語言查詢，SL／TP 單還要連帶建立所屬 trade 的 proxy。@ryanovovo 在 PR #109 的 review 用 cProfile 指出了同一條路徑（`_order` 與 `_RustOrder.__init__` 的呼叫次數完全相同）。
+
+### 2.2 驗證：不讓 proxy 被回收
+
+「保留 proxy」把快取換成一般的 dict，其餘程式不變。這只是量測腳本裡的**實驗**，不是引擎的功能。總執行時間（秒）：
+
+| K 棒數 | 平均 SL／TP 單 | Python | Rust | 加速 | Rust，保留 proxy | 加速 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10,000 | 176 | 3.39 | 1.76 | 1.93× | 0.47 | 7.29× |
+| 100,000 | 217 | 46.28 | 22.24 | 2.08× | 5.35 | 8.64× |
+| 1,000,000 | 210 | 446.09 | 219.06 | 2.04× | 53.30 | 8.37× |
+
+三種設定的交易數與最終資金都相同。100 萬根時，`next()` 多出的時間減少 88%，證實重建 proxy 是主因。剩下的主要是 `is_contingent`，它每次要跨語言兩次。
+
+這個實驗的 dict 不會釋放 proxy，長時間回測會持續占用記憶體，而且沒有跑過差分測試。要改引擎的話，需要在訂單離開佇列時清除快取，並重新驗收。
+
+### 2.3 成本隨掛單數量增加
+
+固定佇列中的 SL／TP 單數，量測同一組呼叫（µs／次）：
+
+| SL／TP 單數 | Python | Rust | Rust，保留 proxy | 其中 Rust 的 `list(self.orders)` |
+|---:|---:|---:|---:|---:|
+| 0 | 5.8 | 19.8 | 11.0 | 5.1 |
+| 50 | 17.3 | 208.5 | 37.1 | 152.6 |
+| 100 | 31.9 | 415.2 | 64.2 | 315.6 |
+| 200 | 51.2 | 796.8 | 123.7 | 617.5 |
+| 400 | 100.2 | 1749.4 | 239.6 | 1377.8 |
+
+Rust 的成本大致隨單數線性增加，重建 proxy 約為每張單 3.4–3.8 µs。掛單少的策略幾乎不受影響，這也是 `sma_cross` 沒有出現同樣問題的原因。
+
+### 2.4 Broker 每根 K 棒與單一屬性讀取
+
+有一筆持倉與一張掛單時，`broker.next()` 每根的時間是 Python 3,861 ns、Rust 586 ns，快 6.6 倍。兩個引擎的輸出與 broker 狀態指紋相同。這是單一穩定狀態的 broker 成本，不能當成端到端的加速。
+
+讀取已存在的 proxy 屬性（ns／次）：
+
+| 屬性 | Python | Rust | Rust／Python | 直接呼叫 `_core` |
+|---|---:|---:|---:|---|
+| `Order.size` | 118 | 359 | 3.1× | `order` 195、型別旗標 167 |
+| `Trade.size` | 128 | 360 | 2.8× | `trade_source` 222、型別旗標 167 |
+| `Position.size` | 140 | 231 | 1.6× | `position_size` 159 |
+
+`Order.size` 與 `Trade.size` 各需要兩次跨語言呼叫，一次取值、一次取型別旗標。每個數字都含一層 lambda 與迴圈的開銷，所以兩個 `_core` 的時間不能直接相加，只能當作上界。單次讀取多出約 0.1–0.2 µs，遠不足以解釋 2.1 節每次呼叫多出的 932 µs。
+
+## 3. 限制
+
+- 跨語言成本只在一台筆電上量測，沒有完全閒置：背景有系統服務，期間也有少量 git 與網路操作，開始與結束時的 1 分鐘平均負載是 0.6 與 1.0。奈秒級的屬性讀取在各次之間的變異係數是 5–21%，只適合看量級。
+- 端到端的 Rust 結果沒有記錄是否為 release 建置。第 2 節的 release 版在另一台機器上得到相近的 `bracket_orders` 總加速（1.93–2.08 倍，端到端為 1.86–2.02 倍），但不能取代在原機器上的確認。
+- 第 2 節的 `next()` 包含 Python 引擎的下單時間，第 1 節的策略階段則扣除了它，兩節的 Python 策略時間定義不同。
+- 「保留 proxy」的實驗只比對交易數與最終資金。
+
+## 4. 重現
+
+在 repo 根目錄執行，需要 Rust 工具鏈與 C linker：
 
 ```bash
-cd /home/yang/school-projects/ST-final-project
 uv sync --locked
-maturin build --release --manifest-path rust/Cargo.toml \
-  --interpreter .venv/bin/python
-uv pip install --python .venv/bin/python --reinstall --no-deps \
-  rust/target/wheels/backtesting-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl
-cp .venv/lib/python3.12/site-packages/backtesting/_native.cpython-312-x86_64-linux-gnu.so \
-  backtesting/_native.cpython-312-x86_64-linux-gnu.so
-TQDM_DISABLE=1 .venv/bin/python -m benchmarks.profile_boundary \
-  --bars 100000 --repeat 7 --loops 200000
+VIRTUAL_ENV="$PWD/.venv" uvx --from maturin==1.16.0 maturin develop --release --uv --manifest-path rust/Cargo.toml
+uv run --no-sync python -m benchmarks.profile_boundary
 ```
 
-最後一行不指定 `--output` 時會自動建立 timestamp 檔名。若指定 `--output`，也必須是
-不存在的新路徑；工具不提供覆寫選項。品質驗證指令見本次工作交付摘要。
+請先 commit 再量測，結果檔會記錄 `git_dirty`、腳本與 `.so` 的 SHA-256。端到端的結果由 `benchmarks.run_baseline` 產生，Rust 需要列出全部工作負載：
+
+```bash
+uv run --no-sync python -m benchmarks.run_baseline
+uv run --no-sync python -m benchmarks.run_baseline --engine rust --workloads noop sma_cross bracket_orders
+```
