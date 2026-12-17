@@ -1,5 +1,27 @@
 #!/usr/bin/env python
-"""Issue #50: measure the Python/Rust broker and Python/native API boundary."""
+"""
+Issue #50: measure the Python/Rust broker and the cost of crossing the boundary.
+
+Every engine and repeat runs in a fresh subprocess, like `run_baseline.py`.
+Four probes:
+
+* broker: time in `broker.next()` per bar, with one open trade and one pending order.
+* property: one attribute read on a proxy that already exists.
+* orders: the calls `BracketOrders.next()` makes, with a fixed number of
+  contingent orders waiting in the queue.
+* workload: the real `bracket_orders` workload of `run_baseline.py`, with
+  `BracketOrders.next()` split into the same calls.
+
+The last two also run as `rust_kept_proxies`: the Rust engine with its weak proxy
+caches replaced by plain dicts, so that no proxy is ever rebuilt. This is an
+experiment to measure what rebuilding costs, not an engine option.
+
+Usage, from the repository root, with a release build of the extension:
+
+    python -m benchmarks.profile_boundary
+
+Commit the script first: the result records whether tracked files were dirty.
+"""
 from __future__ import annotations
 
 import argparse
@@ -9,24 +31,29 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import statistics
 import subprocess
 import sys
 import time
+from typing import Any
 import warnings
 from unittest.mock import patch
-import zipfile
 
 import numpy as np
 import pandas as pd
 
-from backtesting import Backtest, Strategy, __version__
+from backtesting import Backtest, Strategy
 from backtesting.backtesting import _Broker, _RustBroker
+from benchmarks.run_baseline import (DEFAULT_SEED, INITIAL_CASH, WORKLOADS, BracketOrders,
+                                     environment, make_ohlcv)
 
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "benchmarks/results"
-WHEEL = ROOT / "rust/target/wheels/backtesting-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl"
+ENGINES = ("python", "rust")
+VARIANTS = (*ENGINES, "rust_kept_proxies")
+PHASES = ("list_orders", "is_contingent", "cancel", "release", "submit")
 
 
 class BrokerWorkload(Strategy):
@@ -157,7 +184,7 @@ def time_call(call, loops: int) -> float:
         gc.enable()
 
 
-def property_probes(engine: str, loops: int, repeat: int):
+def property_probes(engine: str, loops: int):
     strategy, state_hash = make_state(engine)
     order, trade, position = strategy.pending, strategy.active, strategy.position
     calls = {"Order.size": lambda: order.size, "Trade.size": lambda: trade.size,
@@ -169,125 +196,282 @@ def property_probes(engine: str, loops: int, repeat: int):
             "_core.order_size_is_float": lambda: core.order_size_is_float(order._id),
             "_core.trade_source": lambda: core.trade_source(trade._id),
             "_core.trade_size_is_float": lambda: core.trade_size_is_float(trade._id),
-            "_core.position_size": core.position_size,
+            "_core.position_size": lambda: core.position_size(),
         })
-    return state_hash, {name: summarize(time_call(call, loops) for _ in range(repeat))
-                        for name, call in calls.items()}
+    return {"state": state_hash, "ns": {name: time_call(call, loops)
+                                        for name, call in calls.items()}}
+
+
+def keep_proxies():
+    """Make new Rust brokers cache proxies strongly. Workers are single-use, so never undone."""
+    original = _RustBroker.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self._order_proxies = {}
+        self._trade_proxies = {}
+
+    _RustBroker.__init__ = init
+
+
+def timed_bracket_step(strategy, submit, seconds):
+    """`BracketOrders.next()`, with a timer around each kind of call."""
+    clock = time.perf_counter
+    start = clock()
+    orders = list(strategy.orders)
+    listed = clock()
+    entries = [order for order in orders if not order.is_contingent]
+    checked = clock()
+    for order in entries:
+        order.cancel()
+    canceled = clock()
+    contingent = len(orders) - len(entries)
+    order = None
+    del orders, entries  # frees the proxies that nothing else refers to
+    released = clock()
+    submit()
+    submitted = clock()
+    for phase, elapsed in zip(PHASES, (listed - start, checked - listed,
+                                       canceled - checked, released - canceled,
+                                       submitted - released)):
+        seconds[phase] += elapsed
+    return contingent
+
+
+def orders_probe(engine: str, contingent: int, calls: int):
+    """Time the calls of `BracketOrders.next()` with `contingent` SL/TP orders waiting."""
+    seconds = dict.fromkeys(PHASES, 0.)
+    seen = set()
+
+    class Queue(Strategy):
+        def init(self):
+            # Each filled trade leaves one SL and one TP order in the queue
+            for _ in range(contingent // 2):
+                self.buy(size=1, sl=1., tp=10_000.)
+
+        def submit(self):
+            # Never filled, so the queue has the same length at every call
+            self.buy(size=1, limit=2., sl=1., tp=10_000.)
+            self.sell(size=1, stop=2., sl=10_000., tp=1.)
+
+        def next(self):
+            if len(self.data) == 3:
+                self.submit()
+            elif len(self.data) > 3:
+                seen.add(timed_bracket_step(self, self.submit, seconds))
+
+    stats = Backtest(data(calls + 3), Queue, engine=engine, cash=INITIAL_CASH,
+                     hedging=True, finalize_trades=False).run()
+    if seen != {contingent} or len(stats["_strategy"].trades) != contingent // 2:
+        raise AssertionError(f"expected {contingent} contingent orders at every call, saw {seen}")
+    return {"us_per_call": {phase: value / calls * 1e6 for phase, value in seconds.items()}}
+
+
+def workload_probe(engine: str, bars: int):
+    """Run the `bracket_orders` workload with `next()` split into its calls."""
+    seconds = dict.fromkeys(PHASES, 0.)
+    contingent = []
+
+    class TimedBracketOrders(BracketOrders):
+        def next(self):
+            if len(self.data) % self.every:
+                return
+
+            def submit():
+                price = self.data.Close[-1]
+                self.buy(size=1, limit=price * .999, sl=price * .98, tp=price * 1.02)
+                self.sell(size=1, stop=price * .999, sl=price * 1.02, tp=price * .98)
+
+            contingent.append(timed_bracket_step(self, submit, seconds))
+
+    backtest = Backtest(make_ohlcv(bars, DEFAULT_SEED), TimedBracketOrders, engine=engine,
+                        cash=INITIAL_CASH, finalize_trades=True, **WORKLOADS["bracket_orders"][1])
+    start = time.perf_counter()
+    stats = backtest.run()
+    return {"run_s": time.perf_counter() - start, "phases_s": seconds,
+            "calls": len(contingent), "mean_contingent_orders": statistics.mean(contingent),
+            "max_contingent_orders": max(contingent), "trades": int(stats["# Trades"]),
+            "equity_final": float(stats["Equity Final [$]"])}
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def native_evidence():
-    import backtesting
+    """Identify the loaded extension, and check it against cargo's release artifact."""
     import backtesting._native as native
-    package = Path(backtesting.__file__).resolve()
     module = Path(native.__file__).resolve()
-    native_sha256 = hashlib.sha256(module.read_bytes()).hexdigest()
-    with zipfile.ZipFile(WHEEL) as wheel:
-        members = [name for name in wheel.namelist()
-                   if name.startswith("backtesting/_native") and name.endswith(".so")]
-        if len(members) != 1:
-            raise RuntimeError(f"expected one native module in Wheel, found {members!r}")
-        wheel_native_sha256 = hashlib.sha256(wheel.read(members[0])).hexdigest()
-    if native_sha256 != wheel_native_sha256:
-        raise RuntimeError(
-            "loaded native module does not match Release Wheel: "
-            f"{native_sha256} != {wheel_native_sha256}")
-    return {"package_path": str(package), "native_path": str(module),
-            "native_sha256": native_sha256,
-            "wheel_path": str(WHEEL.relative_to(ROOT)),
-            "wheel_sha256": hashlib.sha256(WHEEL.read_bytes()).hexdigest(),
-            "wheel_native_member": members[0],
-            "wheel_native_sha256": wheel_native_sha256,
-            "native_matches_wheel": True,
-            "version": __version__,
-            "symbols": sorted(name for name in dir(native) if not name.startswith("__"))}
+    digest = sha256(module)
+    artifacts = [path for path in (ROOT / "rust/target/release/lib_native.so",
+                                   ROOT / "rust/target/maturin/lib_native.so") if path.exists()]
+    return {"path": str(module.relative_to(ROOT) if module.is_relative_to(ROOT) else module.name),
+            "sha256": digest,
+            "matches_release_artifact": (digest in map(sha256, artifacts)) if artifacts else None}
+
+
+def cpu_model() -> str:
+    try:
+        lines = Path("/proc/cpuinfo").read_text().splitlines()
+    except OSError:
+        return platform.processor() or "unknown"
+    return next((line.split(":", 1)[1].strip() for line in lines
+                 if line.startswith("model name")), "unknown")
+
+
+def rustc_version() -> str:
+    rustc = shutil.which("rustc")
+    if rustc is None:
+        return "unknown"
+    return subprocess.run([rustc, "--version"], capture_output=True, text=True).stdout.strip()
+
+
+def load_average():
+    return list(os.getloadavg()) if hasattr(os, "getloadavg") else None
+
+
+def worker(probe: str, variant: str, *sizes: int):
+    warnings.simplefilter("ignore")
+    engine = "python" if variant == "python" else "rust"
+    if variant == "rust_kept_proxies":
+        keep_proxies()
+    if probe == "broker":
+        run_broker_probe(engine, min(sizes[0], 1_000))  # warmup
+    probes: dict[str, Any] = {"broker": run_broker_probe, "property": property_probes,
+                              "orders": orders_probe, "workload": workload_probe}
+    return probes[probe](engine, *sizes)
+
+
+def spawn(probe: str, variant: str, *sizes: int):
+    print(f"Measuring {probe} {sizes} with {variant} ...", file=sys.stderr, flush=True)
+    process = subprocess.run(
+        [sys.executable, "-m", "benchmarks.profile_boundary", "--worker", probe, variant,
+         *map(str, sizes)],
+        cwd=ROOT, env={**os.environ, "TQDM_DISABLE": "1", "PYTHONHASHSEED": "0"},
+        capture_output=True, text=True)
+    if process.returncode:
+        sys.exit(f"Worker failed for {probe} {sizes} with {variant}:\n{process.stderr}")
+    return json.loads(process.stdout.splitlines()[-1])
+
+
+def collect(probe: str, variants, repeat: int, *sizes: int):
+    """Interleave the variants, so that a slow drift of the machine affects all of them."""
+    runs: dict[str, list] = {variant: [] for variant in variants}
+    for _ in range(repeat):
+        for variant in variants:
+            runs[variant].append(spawn(probe, variant, *sizes))
+    return runs
+
+
+def require_same(runs, *keys: str):
+    outcomes = {json.dumps([run[key] for key in keys], sort_keys=True)
+                for variant_runs in runs.values() for run in variant_runs}
+    if len(outcomes) != 1:
+        raise AssertionError(f"{keys} differ between engines or repeats: {outcomes}")
+
+
+def measure_broker(repeat: int, bars: int):
+    runs = collect("broker", ENGINES, repeat, bars)
+    evidence = ("output_fingerprint", "state_fingerprint", "state", "calls", "closed_trades",
+                "active_trades", "pending_orders", "equity_final")
+    require_same(runs, *evidence)
+    result = {engine: summarize(run["ns_per_bar"] for run in runs[engine]) for engine in ENGINES}
+    return {"ns_per_bar": result,
+            "rust_speedup": result["python"]["median"] / result["rust"]["median"],
+            "evidence": {key: runs["python"][0][key] for key in evidence}}
+
+
+def measure_property(repeat: int, loops: int):
+    runs = collect("property", ENGINES, repeat, loops)
+    require_same(runs, "state")
+    return {"ns_per_read": {engine: {name: summarize(run["ns"][name] for run in runs[engine])
+                                     for name in runs[engine][0]["ns"]} for engine in ENGINES},
+            "state": runs["python"][0]["state"]}
+
+
+def measure_orders(repeat: int, contingent: int, calls: int):
+    runs = collect("orders", VARIANTS, repeat, contingent, calls)
+    return {"contingent_orders": contingent, "calls": calls,
+            "us_per_call": {variant: {
+                **{phase: summarize(run["us_per_call"][phase] for run in runs[variant])
+                   for phase in PHASES},
+                "total": summarize(sum(run["us_per_call"].values()) for run in runs[variant]),
+            } for variant in VARIANTS}}
+
+
+def measure_workload(repeat: int, bars: int):
+    runs = collect("workload", VARIANTS, repeat, bars)
+    evidence = ("calls", "mean_contingent_orders", "max_contingent_orders", "trades",
+                "equity_final")
+    require_same(runs, *evidence)
+    return {"bars": bars, **{key: runs["python"][0][key] for key in evidence},
+            "seconds": {variant: {
+                "run": summarize(run["run_s"] for run in runs[variant]),
+                **{phase: summarize(run["phases_s"][phase] for run in runs[variant])
+                   for phase in PHASES},
+                "next_total": summarize(sum(run["phases_s"].values()) for run in runs[variant]),
+            } for variant in VARIANTS}}
 
 
 def default_output() -> Path:
-    stamp = pd.Timestamp.now(tz="UTC").strftime("%Y%m%dT%H%M%S%fZ")
+    stamp = pd.Timestamp.now(tz="UTC").strftime("%Y%m%dT%H%M%SZ")
     return RESULTS / f"issue-50-boundary-{stamp}.json"
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bars", type=int, default=100_000)
-    parser.add_argument("--repeat", type=int, default=7)
-    parser.add_argument("--loops", type=int, default=200_000)
+    if sys.argv[1:2] == ["--worker"]:
+        probe, variant, *sizes = sys.argv[2:]
+        print(json.dumps(worker(probe, variant, *map(int, sizes))))
+        return
+
+    parser = argparse.ArgumentParser(description="Measure the Python/Rust boundary (#50).")
+    parser.add_argument("--bars", type=int, default=100_000, help="bars of the broker probe")
+    parser.add_argument("--loops", type=int, default=200_000, help="reads per property")
+    parser.add_argument("--repeat", type=int, default=7, help="processes per engine and probe")
+    parser.add_argument("--contingent", type=int, nargs="+", default=[0, 50, 100, 200, 400],
+                        help="even numbers of waiting SL/TP orders")
+    parser.add_argument("--calls", type=int, default=2_000, help="timed calls of the orders probe")
+    parser.add_argument("--workload-bars", type=int, nargs="+",
+                        default=[10_000, 100_000, 1_000_000])
+    parser.add_argument("--workload-repeat", type=int, default=3)
     parser.add_argument("--output", type=Path,
                         help="new result path; existing files are never overwritten")
     args = parser.parse_args()
-    if min(args.bars, args.repeat, args.loops) < 1:
-        parser.error("bars, repeat and loops must be positive")
+    if min(args.bars, args.loops, args.repeat, args.calls, args.workload_repeat,
+           *args.workload_bars) < 1:
+        parser.error("sizes and repeats must be positive")
+    if any(number < 0 or number % 2 for number in args.contingent):
+        parser.error("--contingent must be even and not negative")
     output = args.output or default_output()
     if output.exists():
         parser.error(f"refusing to overwrite existing result: {output}")
 
-    os.environ["TQDM_DISABLE"] = "1"
-    for engine in ("python", "rust"):
-        run_broker_probe(engine, min(args.bars, 1_000))
-    script_path = Path(__file__).resolve()
-    script_evidence = {
-        "path": str(script_path.relative_to(ROOT)),
-        "sha256": hashlib.sha256(script_path.read_bytes()).hexdigest(),
-    }
     report = {
-        "environment": {"timestamp_utc": pd.Timestamp.now(tz="UTC").isoformat(),
-                        "python": sys.version, "platform": platform.platform(),
-                        "cpu_count": os.cpu_count(),
-                        "cpu_model": next((line.split(":", 1)[1].strip()
-                                           for line in Path("/proc/cpuinfo").read_text().splitlines()
-                                           if line.startswith("model name")), "unknown"),
-                        "git_commit": subprocess.run(
-                            ["git", "rev-parse", "HEAD"], check=True, capture_output=True,
-                            text=True, cwd=ROOT).stdout.strip(),
-                        "rustc": subprocess.run(
-                            ["bash", "-lc", "rustc --version"], check=True, capture_output=True,
-                            text=True).stdout.strip(),
-                        "build_profile": "release (maturin build --release)",
-                        "benchmark_script": script_evidence,
-                        "native": native_evidence()},
-        "method": {"bars": args.bars, "repeat": args.repeat,
-                   "property_loops": args.loops,
-                   "warmup": "one broker run per engine; 1000 reads per callable",
-                   "gc": "collected before and disabled during timed regions",
-                   "timer": "time.perf_counter_ns"},
-        "broker_per_bar": {}, "property_boundary": {}}
-    raw = {}
-    for engine in ("python", "rust"):
-        runs = [run_broker_probe(engine, args.bars) for _ in range(args.repeat)]
-        if len({(item["output_fingerprint"], item["state_fingerprint"])
-                for item in runs}) != 1:
-            raise AssertionError(f"{engine}: output or active state changed between repeats")
-        raw[engine] = runs
-        report["broker_per_bar"][engine] = {
-            "ns_per_bar": summarize(item["ns_per_bar"] for item in runs),
-            "calls": runs[0]["calls"],
-            "output_fingerprint": runs[0]["output_fingerprint"],
-            "state_fingerprint": runs[0]["state_fingerprint"],
-            "state": runs[0]["state"], "closed_trades": runs[0]["closed_trades"],
-            "active_trades": runs[0]["active_trades"],
-            "pending_orders": runs[0]["pending_orders"],
-            "equity_final": runs[0]["equity_final"]}
-    evidence = [(raw[engine][0]["output_fingerprint"],
-                 raw[engine][0]["state_fingerprint"]) for engine in ("python", "rust")]
-    if len(set(evidence)) != 1:
-        raise AssertionError("Python/Rust broker outputs or active states differ")
-    py_ns = report["broker_per_bar"]["python"]["ns_per_bar"]["median"]
-    rs_ns = report["broker_per_bar"]["rust"]["ns_per_bar"]["median"]
-    report["broker_per_bar"]["rust_speedup"] = py_ns / rs_ns
-
-    state_hashes = {}
-    for engine in ("python", "rust"):
-        state_hashes[engine], report["property_boundary"][engine] = property_probes(
-            engine, args.loops, args.repeat)
-    if state_hashes["python"] != state_hashes["rust"]:
-        raise AssertionError("Python/Rust property states differ")
-    report["property_boundary"]["state_evidence"] = state_hashes["python"]
+        "environment": {
+            **environment("python+rust"), "cpu_model": cpu_model(), "rustc": rustc_version(),
+            "load_average_before": load_average(),
+            "benchmark_script": {"path": str(Path(__file__).resolve().relative_to(ROOT)),
+                                 "sha256": sha256(Path(__file__).resolve())},
+            "native": native_evidence()},
+        "method": {**{key: value for key, value in vars(args).items() if key != "output"},
+                   "process": "one per engine and repeat; engines interleaved",
+                   "seed": DEFAULT_SEED, "timer": "time.perf_counter"},
+        "broker_per_bar": measure_broker(args.repeat, args.bars),
+        "property_boundary": measure_property(args.repeat, args.loops),
+        "bracket_calls": [measure_orders(args.repeat, number, args.calls)
+                          for number in args.contingent],
+        "bracket_workload": [measure_workload(args.workload_repeat, bars)
+                             for bars in args.workload_bars],
+    }
+    report["environment"]["load_average_after"] = load_average()
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x") as stream:
         json.dump(report, stream, indent=2)
         stream.write("\n")
     print(f"Wrote {output}", file=sys.stderr)
-    print(json.dumps(report, indent=2))
+    if report["environment"]["git_dirty"]:
+        print("WARNING: tracked files were dirty; do not use these numbers as a baseline.",
+              file=sys.stderr)
 
 
 if __name__ == "__main__":
