@@ -1,0 +1,193 @@
+\clearpage
+% \appendix restarts the letters at A, which would repeat chapters A-D.
+\renewcommand{\thesection}{Appendix~\arabic{section}}
+
+\section{Work Distribution}
+
+Table~\ref{tab:work} compares the roles in our proposal with the main results in the issues and
+merged pull requests (up to \pr{119}). Every member also reviewed pull requests of the others.
+\todo{Each member to confirm their row.}
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Work distribution. Numbers are pull requests unless marked as issues.}
+\label{tab:work}\smallskip
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{2.6cm}L@{}}
+\toprule
+\textbf{Member} & \textbf{Role in proposal} & \textbf{Main results} \\
+\midrule
+廖友綸\newline @ryanovovo & Testing and quality assurance &
+  CI and coverage (\issue{1}, \issue{3}, \issue{4}, \issue{33}, \issue{34}, \issue{80}, \issue{92},
+  \issue{95}, \issue{99}, \issue{107});
+  architecture review (\issue{13});
+  unit, boundary and bug reproduction tests (\issue{54}, \issue{55}, \issue{56}, \issue{69},
+  \issue{70}, \issue{79}, \issue{82}, \issue{97});
+  mutation testing (\issue{58}, \issue{96}, \issue{98});
+  bug fixes and upstream pull requests (\issue{57}, \issue{71}, \issue{83});
+  random strategy tests (\issue{103});
+  benchmark tool and end-to-end results (\issue{2}, \issue{105});
+  Test Strategy Document (\issue{72}, \issue{106});
+  progress report (\issue{110}); report template (\issue{119}) \\
+\addlinespace
+曾紹幃\newline @fakraze & Native engine development &
+  Profiling (\issue{60}); exception baseline (\issue{62});
+  build pipeline and the three Rust batches (\issue{61}, \issue{63}, \issue{64}, \issue{74},
+  \issue{91});
+  fuzzing and Rust tests (\issue{73}, \issue{90});
+  order size type fix (\issue{104});
+  acceptance matrix (\issue{108});
+  proxy cost measurement and revised analysis (two commits in \issue{109});
+  removal of upstream tracking code (\issue{94});
+  engine evidence and final Test Strategy Document update (\issue{93}, \issue{102}, \issue{111}) \\
+\addlinespace
+林悦揚\newline @yangerder & Differential testing and performance evaluation &
+  Comparison semantics and specification (\issue{59}, \issue{65}, \issue{100});
+  Hypothesis framework and failure replay (\issue{66}, \issue{85}, \issue{101});
+  order execution parity tests (\issue{86});
+  memory baseline fix (\issue{84});
+  acceptance review of issue \issue{47};
+  second-machine baseline and performance evaluation (\issue{109}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Three tasks changed hands during the project:
+
+\begin{itemize}
+  \item The bug reproductions were first divided among all members. After the plan was revised
+    (\issue{52}), 廖友綸 took them all.
+  \item 林悦揚 was responsible for the acceptance of the Rust engine (\issue{47}). 曾紹幃 added the
+    final acceptance matrix in \pr{108}, and 林悦揚 reviewed and approved it.
+  \item 林悦揚 was responsible for the performance evaluation (\issue{50}) and wrote its first
+    version. After review, 曾紹幃 measured the proxy cost again and revised the analysis in the same
+    pull request (\pr{109}).
+\end{itemize}
+
+\section{Full Performance Results}
+
+Tables~\ref{tab:perf-time} and~\ref{tab:perf-rss} were recomputed from the two result files of
+\pr{105}. Both engines ran at commit \texttt{5fed0c5} on the same machine: Intel Core i5-13600K (20
+logical cores), WSL2, Python 3.12.14, and a release build of the Rust engine. Totals and memory are
+medians of five runs, each in its own process. The number of trades and the final equity were
+identical for both engines in all nine cases.
+
+\begin{table}[!htbp]
+\centering\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Run time in seconds. Py is the Python engine, Rs the Rust engine.}
+\label{tab:perf-time}\smallskip
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & & & \multicolumn{3}{c}{\textbf{Total}} & \multicolumn{2}{c}{\textbf{Engine}}
+   & \multicolumn{2}{c}{\textbf{Strategy}} \\
+\cmidrule(lr){4-6}\cmidrule(lr){7-8}\cmidrule(l){9-10}
+\textbf{Workload} & \textbf{Bars} & \textbf{Trades} & Py & Rs & Speedup & Py & Rs & Py & Rs \\
+\midrule
+\texttt{noop} & 10,000 & 0 & 0.020 & 0.013 & $1.57\times$ & 0.014 & 0.006 & 0.001 & 0.001 \\
+\texttt{noop} & 100,000 & 0 & 0.139 & 0.059 & $2.36\times$ & 0.128 & 0.048 & 0.006 & 0.006 \\
+\texttt{noop} & 1,000,000 & 0 & 1.442 & 0.627 & $2.30\times$ & 1.286 & 0.465 & 0.062 & 0.059 \\
+\addlinespace
+\texttt{sma\_cross} & 10,000 & 551 & 0.051 & 0.036 & $1.44\times$ & 0.031 & 0.013 & 0.010 & 0.011 \\
+\texttt{sma\_cross} & 100,000 & 5,561 & 0.419 & 0.263 & $1.59\times$ & 0.298 & 0.121 & 0.095 & 0.109 \\
+\texttt{sma\_cross} & 1,000,000 & 55,418 & 4.120 & 2.642 & $1.56\times$ & 2.987 & 1.231 & 0.956 & 1.072 \\
+\addlinespace
+\texttt{bracket\_orders} & 10,000 & 2,606 & 1.103 & 0.593 & $1.86\times$ & 1.040 & 0.049 & 0.028 & 0.514 \\
+\texttt{bracket\_orders} & 100,000 & 26,322 & 14.963 & 7.391 & $2.02\times$ & 14.423 & 0.661 & 0.336 & 6.471 \\
+\texttt{bracket\_orders} & 1,000,000 & 264,524 & 141.973 & 72.035 & $1.97\times$ & 137.108 & 6.371 & 3.230 & 62.828 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The engine and strategy times come from one separate instrumented run, so they do not add up exactly to the
+total. The engine phase includes the Python bar loop, and for the Rust engine the time for
+submitting orders is counted in the strategy phase. The ratio of 21.5 for one million bars of
+\texttt{bracket\_orders} therefore compares phases; it is not the speedup of the Rust code alone.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Peak memory (RSS) increase in MiB, median of five runs}
+\label{tab:perf-rss}\smallskip
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Workload} & \textbf{Bars} & \textbf{Python} & \textbf{Rust} & \textbf{Rust / Python} \\
+\midrule
+\texttt{noop} & 10,000 & 1.7 & 2.6 & $1.51\times$ \\
+\texttt{noop} & 100,000 & 8.4 & 19.4 & $2.32\times$ \\
+\texttt{noop} & 1,000,000 & 70.2 & 191.6 & $2.73\times$ \\
+\addlinespace
+\texttt{sma\_cross} & 10,000 & 2.3 & 3.4 & $1.51\times$ \\
+\texttt{sma\_cross} & 100,000 & 13.8 & 21.8 & $1.58\times$ \\
+\texttt{sma\_cross} & 1,000,000 & 125.3 & 207.0 & $1.65\times$ \\
+\addlinespace
+\texttt{bracket\_orders} & 10,000 & 3.4 & 5.1 & $1.50\times$ \\
+\texttt{bracket\_orders} & 100,000 & 34.2 & 50.5 & $1.47\times$ \\
+\texttt{bracket\_orders} & 1,000,000 & 349.6 & 509.8 & $1.46\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Defects Found in Version 0.6.6}
+
+We found 13 defects by reviewing the source code. All of them are outside the matching engine, in
+Python code that both engines share, so they do not cause differences between the engines. We fixed
+three. The other ten stay unfixed to keep the oracle close to version 0.6.6, and 27 tests marked
+\texttt{expectedFailure} describe the correct behaviour (\pr{69}, \pr{82}). If someone fixes one of
+these defects, its tests report an unexpected success.
+
+For issue \issue{19}, the repeated shared memory copies are described in the issue but have no
+test. We submitted the fixes for \issue{22} and \issue{21} upstream as
+\href{https://github.com/kernc/backtesting.py/pull/1446}{kernc/backtesting.py\#1446} and
+\href{https://github.com/kernc/backtesting.py/pull/1447}{\#1447}. On 18 December 2026 both were
+still open, without a response from the maintainers.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{The 13 defects}
+\label{tab:bugs}\smallskip
+\begin{tabularx}{\textwidth}{@{}lLl@{}}
+\toprule
+\textbf{Issue} & \textbf{Defect} & \textbf{Status} \\
+\midrule
+\issue{15} & \texttt{resample\_apply} reveals future data on intraday bars with the rules
+  \texttt{W}, \texttt{ME} and \texttt{QE} & Fixed in \pr{83} \\
+\issue{21} & A data index that is not a datetime crashes with pandas 3, which removed
+  \texttt{Index.is\_numeric} & Fixed in \pr{57} \\
+\issue{22} & \texttt{plot()} crashes when there are trades but no drawdown. This appears with
+  pandas 3 and not with pandas 2.2.3 & Fixed in \pr{71} \\
+\midrule
+\issue{14} & Indicators stored in a list or dict reveal future data & 3 tests \\
+\issue{16} & Annualized return is wrong for nonstandard bar periods & 1 test \\
+\issue{17} & \texttt{crossover} misses a crossing that passes through an equal value & 3 tests \\
+\issue{18} & \texttt{optimize} treats its search settings inconsistently & 7 tests \\
+\issue{19} & Parallel \texttt{optimize} fails to pickle some inputs and copies shared memory
+  repeatedly & 3 tests \\
+\issue{20} & \texttt{random\_ohlc\_data} and \texttt{FractionalBacktest} handle data incorrectly
+  & 4 tests \\
+\issue{35} & A string indicator assigned to an attribute crashes \texttt{run()} & 1 test \\
+\issue{36} & \texttt{TrailingStrategy} fills its ATR with future data and can compute a negative
+  stop-loss & 2 tests \\
+\issue{37} & \texttt{resample\_apply} crashes with a shallow call stack or a \texttt{partial}
+  & 2 tests \\
+\issue{38} & \texttt{lib.compute\_stats} counts the whole profit of a trade on its entry bar
+  & 1 test \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{References}
+
+\begin{enumerate}
+  \item Backtesting.py repository. \url{https://github.com/kernc/backtesting.py}
+  \item Backtesting.py documentation. \url{https://kernc.github.io/backtesting.py/}
+  \item pytest documentation. \url{https://docs.pytest.org/}
+  \item Coverage.py documentation. \url{https://coverage.readthedocs.io/}
+  \item mutmut documentation. \url{https://mutmut.readthedocs.io/}
+  \item Hypothesis documentation. \url{https://hypothesis.readthedocs.io/}
+  \item PyO3 user guide. \url{https://pyo3.rs/}
+  \item Maturin user guide. \url{https://www.maturin.rs/}
+  \item Rust Fuzz Book, cargo-fuzz. \url{https://rust-fuzz.github.io/book/cargo-fuzz.html}
+  \item cargo-mutants documentation. \url{https://mutants.rs/}
+  \item GitHub Actions documentation. \url{https://docs.github.com/actions}
+  \item Project repository, with all documents and result files.
+    \url{https://github.com/ryanovovo/ST-final-project}
+\end{enumerate}
