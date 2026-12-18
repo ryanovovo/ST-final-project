@@ -1,0 +1,73 @@
+\section{Conclusion and Reflections}
+
+\subsection{Conclusion}
+
+We moved the matching engine of Backtesting.py to Rust and built a repeatable body of evidence
+that it behaves like the original. The three questions from Chapter~C have these answers:
+
+\begin{enumerate}
+  \item \textbf{Is the oracle tested well enough?} Much better than before. The mutation score
+    of the Python engine rose from 74.66\% % #117
+    to 90.01\%. % #117
+    Most of the gain came from tests written for specific equivalence classes and boundaries
+    (\pr{97}).
+  \item \textbf{Do the engines agree?} In the acceptance inventory, 223 of 231 rows matched. The
+    other eight are one accepted difference under \texttt{python -O}, six unsupported features
+    that are rejected explicitly, and one row that checks that the comparison detects a broken
+    engine. There was no unexplained mismatch.
+  \item \textbf{Would the tests notice a fault?} Yes, for the faults we tried. The comparison
+    detected deliberately broken engines, and random strategies found a real difference in type
+    that the final results did not show.
+\end{enumerate}
+
+This is evidence for a defined scope and a finite set of cases, not a proof for every input. It
+also shows agreement with version 0.6.6, including its defects, rather than correctness. In
+our benchmarks the Rust engine was 1.44 to 2.36 times faster in total, but its peak memory
+increase was 1.46 to 2.73 times that of the Python engine.
+
+\subsection{Hardest Parts and Lessons}
+
+As a team, we met three main difficulties:
+
+\begin{itemize}
+  \item \textbf{Proving equivalence.} Equal trades and equal profit are not enough. The
+    \texttt{20} and \texttt{20.0} difference (Section~\ref{sec:rust-engine}) stayed hidden while we
+    compared only values. \emph{Lesson: define the comparison rules, including types, before
+    implementing.}
+  \item \textbf{Keeping the quirks of version 0.6.6.} Bankruptcy closes only every other trade, and
+    an unrelated order can cause a stop-limit order to fill on the same bar. These look like bugs,
+    but the oracle defines the expected behaviour. \emph{Lesson: reproduce the oracle, do not fix
+    it.}
+  \item \textbf{Making it faster.} With one million bars and many open orders, the engine phase
+    became 21.5 times faster, but the total only 1.97 times. Each time the strategy read its
+    orders, their Python proxies were rebuilt, so much of the cost moved from the engine to the
+    strategy.
+    \emph{Lesson: trust executable evidence, not estimates.}
+\end{itemize}
+
+Each member also names the one item that was hardest for them:
+
+\begin{itemize}
+  \item \textbf{廖友綸:} \todo{To be supplied by 廖友綸.}
+  \item \textbf{曾紹幃:} Reproducing the state inside a bar. A warning handler can inspect the queue,
+    or cancel orders, while the engine is still processing them. The Rust engine had to show the
+    same half-finished state as Python at that moment, and it had to allow the handler to call back
+    into it safely (\pr{74}, \pr{91}). \todo{Draft from PR records: 曾紹幃 to confirm.}
+  \item \textbf{林悦揚:} \todo{To be supplied by 林悦揚.}
+\end{itemize}
+
+\subsection{With Two More Weeks}
+
+\begin{enumerate}
+  \item \textbf{Stop rebuilding the proxies.} In an experiment on another machine, keeping them
+    alive raised the speedup for many open orders from 2.04 to 8.37 times. This is not part of the
+    engine. A real version must drop each proxy when its order leaves the queue, and it must pass
+    the full acceptance inventory again.
+  \item \textbf{Generate harder inputs.} The fuzz target creates no conditional orders, the random
+    strategies create no stop-limit orders, and the prices generated for the acceptance inventory
+    never reach its SL/TP levels. Fixed cases cover these paths today; generated ones should too.
+  \item \textbf{Explain the memory use.} We have not confirmed why the Rust engine needs more
+    memory. A heap profiler would show whether copying the price data is the cause.
+  \item \textbf{Continue the upstream work.} We would submit our fix for the look-ahead bug in
+    \texttt{resample\_apply} (\issue{87}) and follow up on the two pull requests already submitted.
+\end{enumerate}

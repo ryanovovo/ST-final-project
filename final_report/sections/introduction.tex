@@ -1,0 +1,96 @@
+\section{Introduction and Problem Statement}
+
+\subsection{Target Project}
+
+Backtesting.py is an open source Python framework for testing trading strategies on historical
+price data. A user writes a strategy class, and the framework replays the data one price bar at
+a time, fills the orders, tracks cash and positions, and reports the resulting statistics. This
+project works on version 0.6.6 of \href{https://github.com/kernc/backtesting.py}{kernc/backtesting.py}.
+
+The core of the framework is its matching engine, the class \texttt{\_Broker}. It handles market,
+limit, stop and stop-limit orders, stop-loss (SL) and take-profit (TP) exits, margin, commission
+and bankruptcy. It runs in pure Python on every bar, so it becomes the bottleneck when a strategy
+keeps many orders open. We moved this engine to Rust and used the original Python engine as the
+\emph{test oracle}.
+
+\subsection{Why Better Testing Is Needed}
+
+The main risk of a rewrite in another language is a small change in behaviour. A wrong trigger
+order or a rounding difference does not usually raise an error. It produces an equity curve that
+looks plausible and is wrong, and a user may then trade on it. The existing tests could not rule
+this out:
+
+\begin{itemize}
+  \item \textbf{High coverage hid weak checks.} Version 0.6.6 has 80 tests and about 93\% line and
+    branch coverage. Even so, the missing branches were concentrated on the short side of trades,
+    and mutation testing showed that many faults placed in covered code went unnoticed (Chapter~E).
+  \item \textbf{The original code has defects of its own.} Our review found 13 bugs outside the
+    matching engine. Three of them let a strategy see future data (Table~\ref{tab:bugs}).
+  \item \textbf{There was nothing to compare a new engine with.} The project had a single engine, so
+    it had no comparison tests and no rule for when two results count as equal.
+\end{itemize}
+
+The main question of this project is therefore not how fast a Rust engine can be, but
+\emph{what evidence shows that it behaves the same}. We split it into three questions that can be
+tested:
+
+\begin{enumerate}
+  \item Is the oracle tested well enough to pin down the existing behaviour?
+  \item Do the two engines agree within the supported scope?
+  \item Would our tests fail if the Rust engine were wrong?
+\end{enumerate}
+
+The oracle is what version 0.6.6 \emph{actually does}, not what its documentation says or what we
+think is correct. Our architecture review recorded ten unintuitive behaviours. For example, when an
+account goes bankrupt, the engine closes only every other open trade. The Rust engine must
+reproduce these behaviours: if we fixed them during the rewrite, we could no longer tell an
+improvement from a mistake.
+
+\subsection{Architecture and Refactoring Scope}
+
+\texttt{Backtest(..., engine='rust')} selects the new engine, and \texttt{engine='python'} remains
+the default. Both engines share the same Python loop, which performs three steps on every bar:
+
+\begin{enumerate}
+  \item Python extends the data and indicators that the strategy is allowed to see.
+  \item The matching engine (Python or Rust) processes earlier orders and records the equity.
+  \item Python calls \texttt{Strategy.next()}, which reads the new state and may submit orders.
+\end{enumerate}
+
+Table~\ref{tab:scope} shows how the work is divided. The \texttt{Order}, \texttt{Trade} and
+\texttt{Position} objects keep their public interface, but with the Rust engine they are
+\emph{proxies} that look up their state in Rust by ID. Existing strategies therefore run without
+changes inside the supported scope.
+
+\begin{table}[ht]
+\centering\small
+\caption{Division of work between Rust and Python when the Rust engine is selected}
+\label{tab:scope}\smallskip
+\begin{tabularx}{\textwidth}{@{}lLL@{}}
+\toprule
+\textbf{Area} & \textbf{Moved to Rust} & \textbf{Kept in Python} \\
+\midrule
+Orders & Queue, triggers, fills, same-bar reruns & \texttt{buy()} and \texttt{sell()}, user tags \\
+Positions & Opening, full and partial closing, FIFO, hedging, SL/TP links & Public \texttt{Order},
+  \texttt{Trade} and \texttt{Position} objects \\
+Accounting & Cash, equity, margin, spread, fixed and proportional commission, bankruptcy &
+  Statistics and result tables \\
+Execution & One engine step per bar & The bar loop, indicators, plotting, \texttt{optimize()} \\
+\midrule
+Not included & \multicolumn{2}{>{\raggedright\arraybackslash}p{12.2cm}}{Callable commission
+  and pickling of results, which raise \texttt{UnsupportedEngineFeatureError}, and zero-copy data
+  transfer.} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+We chose this boundary from measurements. Profiling the Python engine on 100,000 bars (\pr{60})
+attributed 39\% of the run time to the matching engine for a moving average strategy, and 94\% for
+a strategy that keeps many SL/TP orders open.
+
+Our proposal also planned to move the bar loop to Rust. We kept it in Python for three reasons
+(\issue{52}). First, both engines then share the order of data updates and strategy calls, so any
+difference can be traced to the matching engine. Second, the strategy is Python code and must see
+the state after every bar, so each bar would still need a call between the two languages. Third, we
+preferred to verify a smaller scope completely in the time available. This choice has a performance
+cost, which Section~E.5 measures.

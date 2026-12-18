@@ -1,0 +1,75 @@
+\subsection{The Rust Matching Engine}
+\label{sec:rust-engine}
+
+\textbf{Three batches.} We ported the engine step by step, so that each part could be compared
+with Python before the next one was added. The build pipeline and an engine that only runs
+strategies without orders came first (\pr{61}, \pr{63}). Table~\ref{tab:batches} lists the three
+batches that followed. The extension is built with PyO3 and maturin. The matching and accounting
+code does not depend on Python, so the extension, the Rust tests and the fuzz target all run the
+same code.
+
+\begin{table}[ht]
+\centering\small
+\caption{The three implementation batches}
+\label{tab:batches}\smallskip
+\begin{tabularx}{\textwidth}{@{}llLl@{}}
+\toprule
+\textbf{Batch} & \textbf{Issue} & \textbf{Scope} & \textbf{Merged} \\
+\midrule
+1 & \issue{44} & Market orders in whole units, FIFO closing of whole trades, cash, equity, spread,
+  fixed and proportional commission & \pr{64}, Nov 30 \\
+2 & \issue{45} & Limit, stop and stop-limit orders, SL/TP, cancelling and replacing orders,
+  same-bar reruns & \pr{74}, Dec 3 \\
+3 & \issue{46} & Relative order sizes, partial closes, margin, hedging, exclusive orders,
+  trade-on-close, bankruptcy & \pr{91}, Dec 8 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The difficult part was the state \emph{inside} a bar. When an order cannot be funded, for example,
+Python issues a warning after it has already closed the opposite trades but before it removes the
+order. A warning handler can read that state, or even cancel other orders. The Rust engine
+therefore returns to Python at that point without holding a mutable borrow, and continues
+afterwards.
+
+\textbf{Fuzzing.} A cargo-fuzz target (\pr{73}, \pr{90}) generates price bars, fees, market orders
+and closes, and runs them on the Rust engine without Python. After every bar, an independent model
+checks the FIFO order, fill prices, position, fees, cash and equity. The first run with
+AddressSanitizer executed 124,262 inputs in 61 seconds and found no crash, memory error or
+violated check. Four fixed inputs are replayed as ordinary Rust tests, and they do detect
+deliberate faults such as closing the newest trade first. CI also fuzzes for 20 seconds, without a
+sanitizer. The target does not generate limit, stop or SL/TP orders. Those are covered by
+the cross-engine tests in Section~E.4.
+
+\textbf{Inconsistencies found.} Table~\ref{tab:inconsistencies} lists the differences between the
+two engines that review and testing found, and what we did about them.
+
+\begin{table}[ht]
+\centering\small
+\caption{Differences found between the Python and Rust engines}
+\label{tab:inconsistencies}\smallskip
+\begin{tabularx}{\textwidth}{@{}LLL@{}}
+\toprule
+\textbf{Difference} & \textbf{How it was found} & \textbf{Resolution} \\
+\midrule
+With \texttt{float32} High/Low prices, an order priced exactly at the High filled in Python but
+  not in Rust, because Rust compared at \texttt{float64} precision & Review of \pr{74}, which ran both
+  engines & Narrower floating-point columns are rejected. This narrows the scope; it does not make
+  the engines equal \\
+\addlinespace
+An order price of \texttt{0} was read back as \texttt{0.0} & Review of \pr{74} & Fixed in \pr{90} \\
+\addlinespace
+After a FIFO fill reduced a trade, the size of its SL/TP orders was \texttt{20} in Python and
+  \texttt{20.0} in Rust & Random strategies with a per-bar type check (\pr{103}) & Fixed in
+  \pr{104} \\
+\addlinespace
+Under \texttt{python -O}, \texttt{size=2.5} fills 2 units in Python and raises \texttt{ValueError}
+  in Rust & Exception baseline (\issue{23}) & Accepted as a known difference \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The third difference shows why we compare more than results. The values are equal, and so are the
+trades, the equity curve and the statistics, but a strategy can read the type. Until the
+fix, the random tests had to convert these sizes to \texttt{float} to pass. \pr{104} removed that
+conversion, and 3,000 random strategies then showed no mismatch.
