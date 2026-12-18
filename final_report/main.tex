@@ -23,6 +23,10 @@
 \sectionfile{5}{ai-process-statement}            % F 廖友綸
 \sectionfile{6}{conclusion}                      % G 曾紹幃
 
+% 附錄編號用 A1、A2……，避免和章節字母混淆
+\clearpage
 \appendix
+\renewcommand{\thesection}{A\arabic{section}}
+\optionalinput{appendix-testing}                 % 廖友綸
 \optionalinput{appendix}                         % 曾紹幃
 \end{document}

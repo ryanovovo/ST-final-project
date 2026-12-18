@@ -5,6 +5,7 @@
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
 \usepackage{enumitem}
+\usepackage[compact]{titlesec}
 \usepackage{xcolor}
 \usepackage{graphicx}
 \usepackage[hidelinks]{hyperref}
@@ -20,8 +21,12 @@
 
 \renewcommand{\thesection}{\Alph{section}}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.6em}
+\setlength{\parskip}{0.5em}
+\titlespacing*{\section}{0pt}{1.1em}{0.3em}
+\titlespacing*{\subsection}{0pt}{0.8em}{0.2em}
 \setlist{nosep,leftmargin=1.6em}
+\setlength{\LTpre}{0.4em}
+\setlength{\LTpost}{0.4em}
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
 
 \newcommand{\repo}{https://github.com/ryanovovo/ST-final-project}

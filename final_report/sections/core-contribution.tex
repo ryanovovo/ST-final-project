@@ -1,49 +1,37 @@
 \subsection{Contribution Log}
 
-\textbf{Upstream: kernc/backtesting.py.} We sent two pull requests. We opened no separate issues, because each PR description already contains a minimal reproduction.
+\textbf{Upstream: kernc/backtesting.py.} We sent two pull requests, each with a test that fails without the fix. We opened no separate issues there, because each description already contains a minimal reproduction.
 
 {\small
 \begin{tabularx}{\linewidth}{@{}l L l l@{}}
 \toprule
-\textbf{Pull request} & \textbf{Content} & \textbf{Test included} & \textbf{Status} \\
+\textbf{Pull request} & \textbf{Bug} & \textbf{In our repository} & \textbf{Status} \\
 \midrule
-\upstream{1446} & \code{plot()} crashes on pandas 3 when a backtest has trades but no drawdown & \code{test_no_drawdown} & Open \\
-\upstream{1447} & A non-datetime index crashes on pandas 3; timestamps with an ambiguous unit now raise a clear error & \code{test_data_non_datetime_index} & Open \\
+\upstream{1446} & \code{plot()} crashes on pandas 3 when a backtest has trades but no drawdown & Issue \issue{22}, \pr{71} & Open \\
+\upstream{1447} & A non-datetime index crashes on pandas 3; timestamps with an ambiguous unit now raise a clear error & Issue \issue{21}, \pr{57} & Open \\
+Not sent yet & \code{resample_apply} reveals closing prices up to 23 bars early when it converts hourly to weekly data & Issue \issue{15}, \pr{83} & Tracked in \issue{87} \\
 \bottomrule
 \end{tabularx}}
 
-A third fix is finished in our repository but not yet sent upstream. When \code{resample_apply} converts hourly data to weekly bars, it reveals closing prices up to 23 bars too early, which can make a strategy look better than it is (\pr{83}, tracked in \issue{87}).
-
-\textbf{Our repository.} As of 2026-12-18 we had opened 58 pull requests (56 merged) and 61 issues (51 closed). The main pull requests are:
-
-{\small
-\begin{tabularx}{\linewidth}{@{}l L@{}}
-\toprule
-\textbf{Area} & \textbf{Pull requests} \\
-\midrule
-Stronger tests & \pr{54}, \pr{55}, \pr{56}, \pr{70}, \pr{79}, \pr{97}; bug reproductions in \pr{69}, \pr{82} \\
-Differential testing & Specification \pr{65}, \pr{100}; framework \pr{66}, \pr{85}, \pr{101}; cases \pr{86}, \pr{103}, \pr{108} \\
-Rust engine & Build and engine switch \pr{61}, \pr{63}; three feature batches \pr{64}, \pr{74}, \pr{91}; fuzzing \pr{73}, \pr{90} \\
-Bug fixes & Original code \pr{57}, \pr{71}, \pr{83}; Rust engine \pr{104} \\
-Measurement and CI & Coverage \pr{3}; mutation testing \pr{58}, \pr{96}, \pr{98}; performance \pr{2}, \pr{105}, \pr{109}; CI \pr{80}, \pr{95} \\
-\bottomrule
-\end{tabularx}}
+\textbf{Our repository.} As of 2026-12-18 we had opened 58 pull requests (56 merged) and 61 issues (51 closed). Appendix~\ref{app:log} lists the main ones by area, and all 13 bug issues.
 
 \subsection{Interaction Analysis}
 
-\textbf{With the upstream maintainers.} We sent both pull requests on 2026-11-21. By 2026-12-18 no maintainer had commented on or reviewed them, so we can only say they were submitted, not accepted. The project was already quiet: its last merged pull request dates from 2026-08-05, more than three months before ours.
+\textbf{With the upstream maintainers.} We sent both pull requests on 2026-11-21. By 2026-12-18 no maintainer had commented on or reviewed them, so we can only say that they were submitted. The project was already quiet: its last merged pull request dates from 2026-08-05.
 
-Before sending \upstream{1447}, we found two open pull requests, \upstream{1410} and \upstream{1435}, for the same crash. Our description therefore explains how our approach differs, and offers to close our PR or to move the unit check into a follow-up if the maintainers prefer a smaller change. Both descriptions give steps to reproduce, the cause, the fix, and a test that fails without it, so that a maintainer does not have to investigate the problem again.
+Before sending \upstream{1447}, we found two open pull requests, \upstream{1410} and \upstream{1435}, for the same crash. Our description therefore explains how our approach differs, and offers to close our pull request, or to move the check for ambiguous timestamp units into a follow-up, if the maintainers prefer a smaller change.
 
-\textbf{Within the team.} Of our 56 merged pull requests, 47 were reviewed by another member, and reviewers requested changes 18 times. Two of these reviews changed the outcome:
+\textbf{Within the team.} Of our 56 merged pull requests, 47 were reviewed by another member, and reviewers requested changes 20 times. Two reviews that changed the result:
 
 \begin{itemize}
 \item \textbf{\pr{74}:} the reviewer found that with \code{float32} prices exactly at a trigger, one engine filled the order and the other did not. The Rust engine now rejects such data explicitly.
-\item \textbf{\pr{109}:} the first performance analysis blamed fixed costs for the total speedup of only 2 times. Both reviewers pointed out that the numbers did not add up, and profiling showed the real cause: the Python objects that represent orders were rebuilt on every access. The conclusion was rewritten.
+\item \textbf{\pr{109}:} the first performance analysis blamed shared Python costs for a speedup of only about 2 times in the order-heavy workload. Both reviewers showed that the numbers did not support this, and profiling revealed the real cause: the Python objects that represent orders were rebuilt each time the strategy read its order list. That conclusion was rewritten.
 \end{itemize}
 
 \subsection{Impact}
 
 \textbf{Were our changes merged upstream?} Not yet. Both pull requests are still waiting for review.
 
-\textbf{Did our tests catch regressions?} Yes. The clearest example came from the random strategies. After a short position was partly offset, \code{Order.size} of its stop-loss order was the integer \code{20} in Python but the float \code{20.0} in Rust. The trades and statistics were identical, so a comparison of final results would never have shown it, but a strategy can read the difference. After the fix in \pr{104}, 3,000 random strategies ran without a mismatch. The \code{differential} check is now required for merging, so a change that makes the engines disagree on any of these cases is blocked.
+\textbf{Did we find real bugs?} Yes. We recorded them in 13 issues. Three of these let a strategy see future prices, which makes results look too good: indicators kept in a list (\issue{14}), \code{resample_apply} on hourly data (\issue{15}), and the trailing stop of a built-in strategy (\issue{36}). All are outside the matching engine, in code that both engines share, so they do not affect the comparison. We fixed the three in the table above. For the other ten we wrote 27 tests that describe the correct behavior and are expected to fail, so that a later fix is noticed.
+
+\textbf{Did our tests catch regressions?} Yes. A regression here means that the rewrite behaves differently from the original. The clearest example came from the random strategies. After a short position was partly offset, \code{Order.size} of its stop-loss order was the integer \code{20} in Python but the float \code{20.0} in Rust. The trades and statistics were identical, so comparing only final results would have missed it, but a strategy can read the difference. After the fix in \pr{104}, 3,000 random strategies ran without a mismatch. This case is now also a fixed acceptance case, and a pull request cannot be merged unless the \code{differential} check, which runs all 231 cases, passes.

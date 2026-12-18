@@ -1,0 +1,152 @@
+\section{Trading Terms}
+\label{app:terms}
+
+{\small
+\begin{tabularx}{\linewidth}{@{}l L@{}}
+\toprule
+\textbf{Term} & \textbf{Meaning in this report} \\
+\midrule
+Bar & One time step of market data with an open, high, low and close price (OHLC) \\
+Limit, stop, stop-limit & Orders that wait for a price: a limit order fills at the limit or better; a stop order becomes active when its price is reached; a stop-limit order becomes a limit order at that moment \\
+SL, TP & Stop-loss and take-profit: orders attached to a trade that close it at a loss limit or a profit target \\
+Long, short & A position that gains when the price rises, or when it falls \\
+Equity, margin & Cash plus unrealized profit; the part of it that must back open positions. A margin below 1 allows leverage \\
+FIFO, \code{hedging} & By default an opposite order closes existing trades, oldest first. With \code{hedging=True} long and short trades coexist \\
+\code{exclusive_orders} & Each new order cancels waiting orders and closes the open position \\
+\code{trade_on_close} & Market orders fill at the close of the current bar instead of the open of the next one \\
+\code{finalize_trades} & Open trades are closed at the end of the backtest so that they appear in the results \\
+Pass & One run through the order queue. A fill with an SL or TP can cause a second pass on the same bar \\
+\bottomrule
+\end{tabularx}}
+
+\section{Remaining Risks}
+\label{app:risks}
+
+Priority is medium when one rating is high and the other medium, and low otherwise.
+
+{\small
+\begin{xltabular}{\linewidth}{@{}l L l l l@{}}
+\toprule
+\textbf{\#} & \textbf{Risk} & \textbf{Likelihood} & \textbf{Impact} & \textbf{Priority} \\
+\midrule
+\endhead
+R9 & Wrong fill price or bar with \code{trade_on_close} & Medium & High & Medium \\
+R10 & Different handling of the last bar and of finalization & Medium & High & Medium \\
+R11 & Commission charged or reported at a different time & Medium & High & Medium \\
+R12 & SL/TP sizes do not shrink after a partial close & Medium & High & Medium \\
+R13 & Only one direction is wrong: long is tested, short is not & Medium & High & Medium \\
+R14 & A price of 0 means ``not set'' but is still readable on the order & Medium & High & Medium \\
+R15 & The user's \code{tag} is not passed on to closing and SL/TP orders & Medium & High & Medium \\
+R16 & An unsupported setting silently gives a different result & Medium & High & Medium \\
+R17 & A tiny float difference becomes a difference of one unit or one bar & Medium & High & Medium \\
+R18 & Different order of float operations changes the last digits & High & Medium & Medium \\
+R19 & Insufficient margin is reported differently & Medium & Medium & Low \\
+R20 & Different behavior when warnings are turned into errors & Medium & Medium & Low \\
+R21 & Different exceptions for invalid input and outdated references & Medium & Medium & Low \\
+R22 & A kept \code{Order} or \code{Trade} object shows an outdated state & Medium & High & Medium \\
+R23 & Rust panics when it calls back into Python & Medium & Medium & Low \\
+R24 & A fix in Python changes the oracle & Medium & High & Medium \\
+R25 & Indicators in a list leak future data & Low & High & Low \\
+R26 & Index handling differs from v0.6.6 after our fix & Low & Medium & Low \\
+R27 & \code{optimize()} fails with a \code{RangeIndex} & High & Medium & Medium \\
+R28 & \texttt{python -O} removes input checks & Low & Medium & Low \\
+R31 & Comparing only final results hides differences in open orders & Medium & High & Medium \\
+R32 & mutmut skips functions with decorators & High & Medium & Medium \\
+R33 & Coverage varies between runs on Linux & High & Low & Low \\
+R34 & Timing tests fail on a busy machine & Medium & Low & Low \\
+\bottomrule
+\end{xltabular}}
+
+\section{Tests Behind the Boundaries}
+\label{app:bva}
+
+The Python tests are in \code{_test.py}, the paired tests that run both engines in \code{test_native.py} and \code{test_issue47_acceptance.py}. ``Once'' means that there is no committed paired case, but we ran the 29 tests of \pr{97} by hand with the Rust engine, and all passed.
+
+{\footnotesize
+\begin{xltabular}{\linewidth}{@{}l L L@{}}
+\toprule
+\textbf{\#} & \textbf{Python engine} & \textbf{Both engines} \\
+\midrule
+\endhead
+B1 & \code{test_b1_stop_triggers_when_high_or_low_equals_stop} & \code{45.*.stop}: touch, outside, gap \\
+B2 & \code{test_b2_limit_triggers_when_low_or_high_equals_limit} & \code{45.*.limit}: touch, outside, gap \\
+B3 & \code{test_b3_limit_equal_to_stop_waits_for_another_pass} & \code{45.*.stop_limit.touch}; with a second pass: once \\
+B4 & \code{test_b4_bracket_order_exits_at_sl_when_sl_and_tp_are_in_range} & \code{test_stop_loss_precedes_resting_order_and_take_profit} \\
+B5 & \code{test_b5_*} (three tests) & \code{test_conditional_entry_bracket_boundary_reprocessing_and_warning} \\
+B6 & \code{test_long_sl_tp_equal_to_reference_price_raises}; short: \pr{54} & Once \\
+B7 & No dedicated test; existing tests cover both sides & Size 1 in \code{44.*}, below 1 in \code{46.*}; default size: compared once by hand \\
+B8 & \code{test_b8_relative_size_uses_floor_division} & \code{test_fractional_size_includes_fixed_fee_and_float_floor_division} \\
+B9 & \code{test_gh_521} & \code{test_margin_capacity_accepts_equality_and_rejects_one_unit_over} \\
+B10 & \code{test_b10_equity_exactly_zero_is_bankruptcy} & \code{test_bankruptcy_matches_python} (negative equity); exactly 0: once \\
+B11 & \code{test_b11_closing_half_of_two_units_closes_one} & \code{46.accounting.*}, random strategies \\
+B12 & \code{test_b12_portion_outside_zero_to_one_raises} & Once \\
+B13 & \code{test_b13_cash_and_margin_bounds} & Once \\
+B14 & \code{test_b14_first_next_call_follows_indicator_warmup} & Not needed: shared Python code \\
+B15 & \code{test_b15_order_on_last_bar_fills_at_its_open_outside_trades} & \code{test_market_orders_match_python} \\
+B16 & \code{test_b16_trade_on_close_stop_market_fills_from_previous_close} & \code{test_trade_on_close_stop_and_contingent_prices} (long only); short: once \\
+B17 & \code{test_b17_stop_limit_after_a_gap} & \code{test_gap_stop_limit_waits_on_first_pass}; fill outside the bar: once \\
+B18 & \code{test_b18_relative_commission_bounds} & Once (shared Python check) \\
+B19 & \code{test_invalid_trade_sl_tp_raises} & Once \\
+\bottomrule
+\end{xltabular}}
+
+\section{Mutants That Survive}
+\label{app:mutants}
+
+\begin{tabularx}{\linewidth}{@{}L r@{}}
+\toprule
+\textbf{Group} & \textbf{Mutants} \\
+\midrule
+In \code{__repr__}, which no test executes & 43 \\
+Equivalent mutants, which cannot change any result & 15 \\
+Internal checks that normal use never triggers & 9 \\
+\midrule
+\textbf{Total} & \textbf{67} \\
+\bottomrule
+\end{tabularx}
+
+The classification is by the author of \pr{97}. mutmut does not mutate functions with decorators, such as \code{Position.size} and \code{_Broker.equity}, so these are not part of the score. Differential testing checks their values instead.
+
+\section{Contribution Details}
+\label{app:log}
+
+\textbf{The 13 bug issues for backtesting.py v0.6.6.} Some issues combine related defects. ``Reproduced'' means that tests marked as expected failures describe the correct behavior; for \issue{19}, the duplicated shared memory has no test.
+
+{\small
+\begin{xltabular}{\linewidth}{@{}l L l@{}}
+\toprule
+\textbf{Issue} & \textbf{Bug} & \textbf{Status} \\
+\midrule
+\endhead
+\issue{14} & Indicators kept in a list or dict reveal future data & Reproduced \\
+\issue{15} & \code{resample_apply} reveals future closes when it converts intraday data to weeks, months or quarters & Fixed (\pr{83}) \\
+\issue{16} & Annualized return is wrong for periods such as two weeks or a quarter & Reproduced \\
+\issue{17} & \code{crossover} misses a crossing that passes through an equal value & Reproduced \\
+\issue{18} & \code{optimize} interprets its search options inconsistently & Reproduced \\
+\issue{19} & Parallel \code{optimize} fails to pickle some strategies and commissions & Reproduced in part \\
+\issue{20} & \code{random_ohlc_data} and \code{FractionalBacktest} mishandle their input data & Reproduced \\
+\issue{21} & A non-datetime index crashes on pandas 3 & Fixed (\pr{57}), \upstream{1447} \\
+\issue{22} & \code{plot()} crashes when there are trades but no drawdown & Fixed (\pr{71}), \upstream{1446} \\
+\issue{35} & An indicator with text values crashes \code{run()} & Reproduced \\
+\issue{36} & \code{TrailingStrategy} fills missing values with future data and can compute a negative SL & Reproduced \\
+\issue{37} & \code{resample_apply} crashes when called directly or with a \code{partial} & Reproduced \\
+\issue{38} & \code{lib.compute_stats} books the whole profit of a trade on its entry bar & Reproduced \\
+\bottomrule
+\end{xltabular}}
+
+\textbf{Main pull requests in our repository.}
+
+{\small
+\begin{tabularx}{\linewidth}{@{}l L@{}}
+\toprule
+\textbf{Area} & \textbf{Pull requests} \\
+\midrule
+Stronger tests & \pr{54}, \pr{55}, \pr{56}, \pr{70}, \pr{79}, \pr{97}; bug reproductions in \pr{69}, \pr{82} \\
+Differential testing & Specification \pr{65}, \pr{100}; framework \pr{66}, \pr{85}, \pr{101}; cases \pr{86}, \pr{103}, \pr{108} \\
+Rust engine & Build and engine switch \pr{61}, \pr{63}; three feature batches \pr{64}, \pr{74}, \pr{91}; fuzzing \pr{73}, \pr{90} \\
+Bug fixes & Original code \pr{57}, \pr{71}, \pr{83}; Rust engine \pr{104} \\
+Measurement and CI & Coverage \pr{3}; mutation testing \pr{58}, \pr{96}, \pr{98}; performance \pr{2}, \pr{105}, \pr{109}; CI \pr{80}, \pr{95} \\
+\bottomrule
+\end{tabularx}}
+
+\textbf{Other issues in our repository.} Besides the 13 bugs, we planned and tracked our work in issues for testing (19, for example the differential test specification \issue{24} and the acceptance run \issue{47}), the Rust engine (6, such as its three batches \issue{44} to \issue{46}), performance (5), CI (4), documentation (10), and planning and setup (2). Two more track sending our fixes upstream (\issue{67}, \issue{87}).
