@@ -28,6 +28,6 @@
 \newcommand{\todo}[1]{\colorbox{yellow!60}{#1}}  % 繳交前要全部清掉
 \newenvironment{prompt}[1]{\begin{quote}\textbf{Prompt（#1）}\\}{\end{quote}}
 
-% 還沒寫的章節會略過，並在編譯訊息中列出
-\newcommand{\optionalinput}[1]{\InputIfFileExists{sections/#1}{}{\typeout{MISSING SECTION: #1}}}
+% 還沒寫的章節會略過。latexmk 認得 "No file" 這個訊息，檔案出現後就會重新編譯
+\newcommand{\optionalinput}[1]{\InputIfFileExists{sections/#1}{}{\typeout{No file sections/#1.tex.}}}
 \newcommand{\sectionfile}[2]{\setcounter{section}{#1}\optionalinput{#2}}
