@@ -1,20 +1,28 @@
 % 期末報告主檔。在 final_report/ 執行：latexmk -xelatex main.tex
-% 各章放在 sections/，完成後在下面取消註解（#113）。
+% 分工見 #113。各段寫在 sections/ 的對應檔案，檔案存在就會自動加入，不需要修改主檔。
 \documentclass[a4paper,11pt]{article}
 \input{preamble}
 
 \begin{document}
-\input{sections/cover}                    % A. Cover Page
-\setcounter{section}{1}                   % 封面是 A，內文從 B 開始
+\input{sections/cover}                           % A 廖友綸
 
-% \input{sections/executive-summary}      % B. Executive Summary
-% \input{sections/introduction}           % C. Introduction & Problem Statement
-% \input{sections/test-strategy}          % D. Test Strategy Document
-% \input{sections/core-work}              % E. Core Technical Work (Category 1)
-\setcounter{section}{5}                   % B–E 都加入後刪除這一行
-\input{sections/ai-process-statement}     % F. AI Process Statement
-% \input{sections/conclusion}             % G. Conclusion & Reflections
+% 檔案自己寫 \section{...}；第一個參數讓章節字母在缺章時也正確
+\sectionfile{1}{executive-summary}               % B 廖友綸
+\sectionfile{2}{introduction}                    % C 曾紹幃
+\sectionfile{3}{test-strategy}                   % D 廖友綸
 
-% \appendix
-% \input{sections/appendix}
+% E 由三個人寫，檔案從 \subsection{...} 開始
+\setcounter{section}{4}
+\section{Core Technical Work: Open Source Contribution}
+\optionalinput{core-contribution}                % E-1 廖友綸
+\optionalinput{core-test-enhancement}            % E-2 廖友綸
+\optionalinput{core-rust-engine}                 % E-3 曾紹幃
+\optionalinput{core-differential-testing}        % E-4 林悦揚
+\optionalinput{core-performance}                 % E-5 林悦揚
+
+\sectionfile{5}{ai-process-statement}            % F 廖友綸
+\sectionfile{6}{conclusion}                      % G 曾紹幃
+
+\appendix
+\optionalinput{appendix}                         % 曾紹幃
 \end{document}
