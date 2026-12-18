@@ -24,7 +24,7 @@ from build_deck import (  # noqa: E402  (the progress deck's helpers)
 RESULTS = HERE.parent / 'benchmarks' / 'results'
 WHITE, PALE, RULE, MID = 'FFFFFF', 'E8F4F2', 'D9D9D9', 'A6A6A6'
 UNITS_PER_SECOND = 4.5  # same speaking rate as the progress script
-UPSTREAM_CHECKED = '2026-12-17'
+UPSTREAM_CHECKED = '2026-12-18'
 
 # doc/issue-47-differential-validation.md, "Acceptance inventory totals"; identical to
 # acceptance.json of master CI run 49472757114 (997716d, clean tree).
@@ -223,19 +223,21 @@ def draw_goal(s):
 
 
 def draw_architecture(s):
-    add_text(s, 'Stays in Python', 0.8, 2.1, 2.9, 0.3, 14, GREY, True, PP_ALIGN.CENTER)
-    add_text(s, 'Moved to Rust', 6.3, 2.1, 2.9, 0.3, 14, GREY, True, PP_ALIGN.CENTER)
-    left = [add_box(s, text, 0.8, 2.45 + i * 0.68, 2.9, 0.56)
-            for i, text in enumerate(('Strategy and indicators', 'Bar-by-bar loop', 'Statistics'))]
-    proxy = add_box(s, 'PyO3 proxies\nOrder, Trade,\nPosition', 4.2, 2.45, 1.6, 1.92, 'F2F2F2')
-    right = [add_box(s, text, 6.3, 2.45 + i * 0.68, 2.9, 0.56, ORANGE, WHITE, bold=True)
-             for i, text in enumerate(('Order matching', 'Positions', 'Cash, margin, fees'))]
-    connect(s, left[1], proxy, both=True)
-    connect(s, proxy, right[1], both=True)
+    data = add_box(s, 'Same input:\nprices,\nstrategy,\nsettings', 0.8, 2.6, 1.35, 1.2)
+    compare = add_box(s, 'Compare\nevery bar:\norders,\ntrades, cash', 7.85, 2.6, 1.35, 1.2)
+    for y, label, engine, fill in ((2.1, 'Oracle: backtesting.py v0.6.6', 'Matching engine\nin Python', TEAL),
+                                   (3.25, "Under test: engine='rust'", 'Matching engine\nin Rust', ORANGE)):
+        lane = add_box(s, label, 2.8, y, 4.4, 1.05, 'F2F2F2', size=12)
+        lane.text_frame.vertical_anchor = MSO_ANCHOR.TOP
+        python = add_box(s, 'Strategy, bar loop,\nstatistics in Python', 2.92, y + 0.33, 1.95, 0.6, WHITE, size=13)
+        matching = add_box(s, engine, 5.33, y + 0.33, 1.75, 0.6, fill, WHITE, size=13, bold=True)
+        connect(s, data, lane)
+        connect(s, python, matching, both=True)
+        connect(s, lane, compare)
     bullets(s, [
-        [('Strategies run unchanged: ', None), ("engine='rust'", TEAL)],
-        [('Out of scope: ', None), ('native loop, callable fees, zero-copy', ORANGE)],
-    ], 0.8, 4.6, 8.4, 0.8, size=16, gap=6)
+        [('Only the matching engine moves: ', None), ('orders, positions, cash', ORANGE)],
+        [('Everything else is ', None), ('the same Python code', TEAL)],
+    ], 0.8, 4.58, 8.4, 0.75, size=16, gap=6)
 
 
 def draw_strategy(s):
@@ -315,18 +317,67 @@ def draw_inconsistency(s):
 
 
 def draw_bugs(s):
+    steps = [add_box(s, text, 0.8 + i * 3.0, 2.1, 2.6, 0.6, fill, color, 16, True)
+             for i, (text, fill, color) in enumerate((('13 bugs found', PALE, INK),
+                                                      ('3 fixed in our repo', TEAL, WHITE),
+                                                      ('2 submitted upstream', ORANGE, WHITE)))]
+    connect(s, steps[0], steps[1])
+    connect(s, steps[1], steps[2])
     add_table(s, [
         ('Bug in the Python code', 'In our repo', 'Upstream PR'),
         ('Non-datetime index crashes on pandas 3', 'Fixed (#57)', '#1447, open'),
         ('Plot crashes when there is no drawdown', 'Fixed (#71)', '#1446, open'),
-        ('resample_apply leaks future prices', 'Fixed (#83)', 'Not sent yet'),
-        ('10 others', 'Reproduced, not fixed', '–'),
-    ], (4.5, 2.3, 1.8), 0.8, 2.15, 0.42, size=14,
-        accents={(1, 2): TEAL, (2, 2): TEAL, (3, 2): ORANGE})
+        ('resample_apply leaks future prices', 'Fixed (#83)', 'Not submitted yet'),
+        ('10 others', '27 expected-failure tests', '–'),
+    ], (4.1, 2.5, 2.0), 0.8, 2.9, 0.34, size=13,
+        accents={(1, 1): TEAL, (2, 1): TEAL, (3, 1): TEAL, (1, 2): ORANGE, (2, 2): ORANGE})
     bullets(s, [
-        [('13 bugs, ', TEAL), ('all outside the ported broker', None)],
-        [('The oracle stays ', None), ('v0.6.6', TEAL)],
-    ], 0.8, 4.5, 8.4, 0.85, size=16, gap=6)
+        [('Both PRs: ', None), (f'no maintainer response as of {UPSTREAM_CHECKED}', ORANGE)],
+        [('All 13 are ', None), ('outside the matching engine', TEAL)],
+    ], 0.8, 4.72, 8.4, 0.65, size=15, gap=4)
+
+
+def draw_challenges(s):
+    columns = ((0.8, 2.1), (3.2, 3.0), (6.5, 2.7))
+    for (x, w), head in zip(columns, ('Challenge', 'What we met', 'Lesson')):
+        add_text(s, head, x, 2.05, w, 0.28, 14, GREY, True, PP_ALIGN.CENTER)
+    for i, texts in enumerate((
+        ('Proving\nequivalence', '20 vs 20.0: equal value,\ndifferent type',
+         'Define comparison rules\nbefore implementing'),
+        ('Keeping\nv0.6.6 quirks', 'Bankruptcy closes only\nevery other trade', 'Reproduce the oracle,\ndo not fix it'),
+        ('Making it\nfaster',
+         f"Engine phase {PERF['engine_x']:.1f}× faster,\ntotal {PERF['e2e_x']:.2f}× (bracket orders)",
+         'Trust executable evidence,\nnot estimates'),
+    )):
+        boxes = [add_box(s, text, x, 2.38 + i * 0.82, w, 0.68, fill, color, 14, bold)
+                 for (x, w), text, (fill, color, bold) in zip(
+                     columns, texts, ((PALE, INK, True), ('F2F2F2', INK, False), (TEAL, WHITE, True)))]
+        connect(s, boxes[0], boxes[1])
+        connect(s, boxes[1], boxes[2])
+    bullets(s, [[('Same trades and same profit are ', None), ('not enough to prove equivalence', ORANGE)]],
+            0.8, 4.95, 8.4, 0.4, size=16)
+
+
+CHALLENGES = {
+    'title': 'Challenges & Lessons Learned',
+    'draw': draw_challenges,
+    'speech': [
+        '接下來是我們實際遇到的三個困難，還有學到的事。',
+        '第一個是證明等價。交易和績效都一樣，不代表行為一樣。有一張停損單，Python 的 size 是整數 20，Rust 是浮點數 20.0。'
+        '只比數值會通過，加上型別檢查之後，隨機比對才抓到。所以什麼叫做一樣，包括型別，要在實作之前先定義清楚。',
+        '第二個是原版的怪行為。例如破產的時候，原版會跳著平倉，四筆交易只平掉第一筆和第三筆。'
+        '還有同一根 K 棒會重跑撮合，以及保證金不足的警告發出時，反向的交易已經平掉，訂單卻還在佇列裡。'
+        '看起來像 bug，但 oracle 就是這樣，所以我們照樣重現，不能順手修掉。',
+        '第三個是效能。移植之前，我們用 profiling 估計，下單最多的情況最多可以快大約 17 倍。'
+        f"結果引擎這一段快了 {PERF['engine_x']:.1f} 倍，總時間卻只快 {PERF['e2e_x']:.2f} 倍，"
+        '因為策略每次讀訂單，Python 端的物件都要重新建立，成本就從引擎搬到了策略。'
+        '所以估計和感覺都不算數，要相信實際執行的證據。',
+    ],
+    'sources': 'PR #91 留言 7509949408、PR #103、#104（20 與 20.0）；doc/architecture.md 第 5 節第 2、3、6 項（破產、同根重跑、'
+               'FIFO 平倉不復原）；rust/README.md（警告回呼看得到尚未移除的訂單）；'
+               'benchmarks/results/issue-12-analysis.md（10 萬根 bracket_orders 的模型上限 17.69×，假設其餘成本不變）；'
+               'benchmarks/results/issue-50-analysis.md 第 1、2 節（100 萬根；21.5× 是階段時間的比值，不是 Rust 核心單獨的加速）。',
+}
 
 
 def draw_performance(s):
@@ -399,19 +450,20 @@ SLIDES = [
         'sources': 'doc/test-strategy.md 1.2、1.3；doc/architecture.md 第 5 節；doc/differential-testing.md 第 4 節。',
     },
     {
-        'title': 'Only the Broker Moves to Rust',
+        'title': 'Approach: Swap Only the Matching Engine',
         'draw': draw_architecture,
         'speech': [
-            '先看架構。我們沒有整個重寫，只搬了 broker，也就是訂單撮合、部位，還有現金、保證金、手續費的計算，因為下單多的時候，這裡最花時間。'
-            '策略、指標、逐根 K 棒的迴圈和績效統計都留在 Python。',
-            '中間用 PyO3 接起來。策略拿到的 Order、Trade、Position 還是 Python 物件，只是去問 Rust 現在的狀態。'
-            '所以使用者的策略不用改，只要把 engine 設成 rust。',
-            '實作分三批：先做市價單和基本帳務，再做限價、停損和停利，最後是保證金、部分平倉和破產。每一批都可以獨立驗證。'
-            '把迴圈搬進 Rust、自訂手續費函式、zero-copy 這次不做。',
+            '我們的做法是差分測試。看這張圖，左邊是同一份輸入：同樣的行情、同樣的策略、同樣的設定，同時交給兩個引擎跑。',
+            '上面這條是原版 0.6.6，它實際的行為就是我們的標準答案，也就是 oracle。下面這條是待測的 Rust 版本。'
+            '跑的時候，每一根 K 棒都記錄訂單、交易和現金，最後再比對兩邊的結果是不是一致。',
+            '兩條路唯一的差別，是橘色這一塊。我們沒有整個重寫，只把撮合引擎搬到 Rust，也就是訂單撮合、部位和資金的計算，'
+            '因為下單多的時候，這裡最花時間。策略、逐根 K 棒的迴圈和績效統計，兩邊用的是同一份 Python 程式。'
+            '所以結果如果不一樣，問題就在撮合引擎或它和 Python 的介面。',
+            '對使用者來說，策略不用改，只要把 engine 設成 rust 就可以。',
         ],
-        'sources': 'doc/architecture.md 第 6 節；rust/README.md；PR #64、#74、#91（三批實作）；'
-                   'benchmarks/results/issue-12-analysis.md（選 broker 的 profiling 依據）。'
-                   '結果 pickle 也屬延後範圍。',
+        'sources': 'doc/architecture.md 第 6 節；doc/differential-testing.md 第 2 節；rust/README.md；'
+                   'PR #64、#74、#91（三批實作）；benchmarks/results/issue-12-analysis.md（選撮合引擎的 profiling 依據）。'
+                   '逐根迴圈移到 Rust、自訂手續費函式、zero-copy、結果 pickle 屬延後範圍。',
     },
     {
         'title': 'Test Strategy: Partitions and Boundaries',
@@ -499,19 +551,22 @@ SLIDES = [
                    'test_contingent_order_size_types_follow_resizing_but_not_replacement。',
     },
     {
-        'title': 'Side Product: Bugs in the Original Code',
+        'title': 'Open Source Contribution: 13 Bugs Found',
         'draw': draw_bugs,
         'speech': [
-            '檢視原版程式的時候，我們也找到 13 個 bug。它們都在這次搬移的 broker 之外，'
+            '除了 Rust 引擎，我們檢視原版程式的時候，也找到 13 個 bug。它們都在撮合引擎之外，'
             '兩個引擎共用同一份程式，所以修正不會影響 oracle。',
-            '我們修了其中 3 個。前兩個都是升級到 pandas 3 之後才出現的崩潰：一個是 index 不是日期，一個是有交易但沒有回撤時畫圖。這兩個已經送 pull request 給原作者，目前都還開著，沒有被 review。'
-            '第三個比較嚴重：resample_apply 在小時資料換成週線的時候，會提前看到還沒發生的收盤價，讓績效看起來比較好。'
-            '這個我們修好了，但還沒送到上游。',
-            '剩下 10 個沒有修，而是寫成 expected failure 的重現測試。這樣以後有人修好，測試會主動提醒我們。',
+            '我們修了其中 3 個。第一個是 index 不是日期的時候，在 pandas 3 上會崩潰；第二個是有交易、但沒有回撤的時候，畫圖會崩潰。'
+            '這兩個已經送 pull request 給原作者，到 12 月 18 日都還是 open，沒有收到維護者的回應，所以我們只能說已經送出，不能說被接受。',
+            '第三個最容易誤導人：resample_apply 把小時資料換成週線的時候，會提前看到還沒發生的收盤價，讓績效看起來比較好。'
+            '這個在我們的 repo 修好了，還沒有送到上游。',
+            '剩下 10 個刻意不修，讓程式維持原版 0.6.6 的行為，但是寫了 27 個 expected failure 的重現測試。'
+            '以後有人修好，測試會主動提醒我們。',
         ],
-        'sources': f'issue #14–#22、#35–#38；PR #57、#71、#83；重現測試 PR #69、#82。'
-                   f'kernc/backtesting.py PR #1446、#1447 於 {UPSTREAM_CHECKED} 以 gh 查詢：open、未合併、沒有留言或 review。'
-                   '同一個 index 崩潰另有他人的 open PR #1410、#1435。#15 的上游 PR 由 #87 追蹤。報告前請再查一次狀態。',
+        'sources': f'issue #14–#22、#35–#38（共 13 張）；修正 PR #57、#71、#83；重現測試 PR #69、#82（TestKnownBugs，27 個）。'
+                   f'kernc/backtesting.py PR #1446、#1447 於 {UPSTREAM_CHECKED} 以 gh 查詢：open、沒有留言或 review。'
+                   '同一個 index 崩潰另有他人的 open PR #1410、#1435。#15 的上游 PR 由 #87 追蹤，暫緩送出。'
+                   '#22 的畫圖崩潰在 pandas 2.2.3 不會發生，pandas 3 才會（issue #22）。報告前請再查一次狀態。',
     },
     {
         'title': 'Performance: The Cost Moved',
@@ -558,6 +613,7 @@ SLIDES = [
                    'doc/test-strategy.md 5.3、第 6 節；PR #91（補上的 B5 與保證金邊界案例）；'
                    '效能 JSON 同上一頁；benchmarks/results/issue-50-analysis.md 2.2 與第 3 節（PR #109）。',
     },
+    CHALLENGES,
     {
         'title': 'Conclusion',
         'draw': draw_conclusion,
