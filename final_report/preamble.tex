@@ -1,7 +1,9 @@
 % 課程規定：A4、單行間距
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{xeCJK}
-\usepackage{booktabs,tabularx,array}
+\usepackage{booktabs,tabularx,xltabular,array}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
 \usepackage{enumitem}
 \usepackage{xcolor}
 \usepackage{graphicx}
@@ -25,6 +27,8 @@
 \newcommand{\repo}{https://github.com/ryanovovo/ST-final-project}
 \newcommand{\pr}[1]{\href{\repo/pull/#1}{PR~\##1}}
 \newcommand{\issue}[1]{\href{\repo/issues/#1}{\##1}}
+\newcommand{\upstream}[1]{\href{https://github.com/kernc/backtesting.py/pull/#1}{upstream~\##1}}
+\newcommand{\code}[1]{\nolinkurl{#1}}  % 程式碼與測試名稱，可在底線處換行；內容有空格時改用 \texttt
 \newcommand{\todo}[1]{\colorbox{yellow!60}{#1}}  % 繳交前要全部清掉
 
 % 還沒寫的章節會略過。latexmk 認得 "No file" 這個訊息，檔案出現後就會重新編譯

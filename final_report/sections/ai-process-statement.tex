@@ -1,0 +1,63 @@
+\section{AI Process Statement}
+
+We used AI tools heavily in this project. This section states which tools we used, quotes prompts that worked well, and explains how we checked the output.
+
+\subsection{Tools Used}
+
+{\small
+\begin{tabularx}{\linewidth}{@{}l l L@{}}
+\toprule
+\textbf{Member} & \textbf{Tool} & \textbf{Used for} \\
+\midrule
+廖友綸 & Claude Code & Auditing the source code; planning issues; drafting tests, documents and PR reviews; setting up CI; running mutation tests and benchmarks; preparing the progress slides; drafting this member's report sections \\
+曾紹幃 & Claude Code & Drafting a PR review (\pr{109}); \todo{other uses: to be added} \\
+林悦揚 & \todo{to be added} & \todo{to be added} \\
+\bottomrule
+\end{tabularx}}
+
+The team also used ChatGPT/Codex (\todo{who used it, and for what}).
+
+The AI drafted and executed; the team decided. We set the scope and priorities, and decided which differences to accept, which bugs to fix, what to send upstream, and which pull requests to merge. AI-written code had to pass the same CI as any other code, and most pull requests were also reviewed by another member.
+
+\subsection{Prompts}
+
+Both prompts are quoted in the original Chinese, including a typo, with a translation.
+
+\begin{quote}
+\textbf{Prompt 1 (2026-11-09):} 「把整個code base都看過\ 看看可能有什麼淺在問題」\\
+\emph{Read the whole code base and see what potential problems there might be.}
+\end{quote}
+
+\textbf{Result:} a list of 9 problems that silently give wrong results and 13 cases where valid use crashes or contradicts the documentation. We then asked for draft issues to read before anything was published. The first 9 bug issues (\issue{14} to \issue{22}) came from this list, and 4 more followed, for 13 bugs in total.
+
+\textbf{Why it worked:} the scope was clear, but the goal was open and did not suggest an answer. We treated the list only as leads: most entries came with the result of actually running the code, and a person read the drafts before any issue was opened.
+
+\begin{quote}
+\textbf{Prompt 2 (2026-11-20):} 「用獨立的agent去review你寫的，最多5輪」\\
+\emph{Have independent agents review what you wrote, for at most five rounds.}
+\end{quote}
+
+\textbf{Result:} in the first round, an agent that could not see the earlier conversation found 6 errors that had to be fixed and 12 that should be fixed in the draft of our Test Strategy Document.
+
+\textbf{Why it worked:} an AI that checks its own work tends to repeat its own assumptions. A reviewer that does not know the intended conclusion has to check the code again. The limit on rounds avoids endless polishing.
+
+\subsection{Verification}
+
+We do not accept an AI's description of its own work as evidence. These three mistakes really happened:
+
+\begin{enumerate}
+\item \textbf{A wrong rule (\pr{72}).} The AI-drafted Test Strategy Document said that when the open jumps past a trigger price, the order fills at the open. The independent reviewer ran the original engine and found that this is false for stop-limit orders: a long order fills at the lower of stop and limit, which can even lie outside the bar's price range. We corrected the rule, and \code{test_b17_stop_limit_after_a_gap} now pins it (\pr{97}).
+
+\item \textbf{A test that could not fail (\pr{56}).} In the first AI-written assertions for \code{test_position_close_portion}, the expected values were derived from the number of closes that actually happened. Mutation testing changed \texttt{* portion} to \texttt{/ portion}, so that every partial close became a full close, and the test still passed. It caught the fault only after we wrote out the expected sizes for repeatedly closing half of 10 units: 5, 2, 2, 1.
+
+\item \textbf{An overstated claim (\pr{110}).} The AI-drafted speech for our progress report said that all 231 acceptance cases match. While preparing the final report, a member compared this with the acceptance document: 223 cases match, and the other 8 are a known difference, unsupported features and a framework check (\pr{112}).
+\end{enumerate}
+
+These mistakes led to four working rules:
+
+\begin{itemize}
+\item Expected values are written independently, never derived from the output of the code under test.
+\item A test must be seen to fail, through mutation testing or by breaking the code by hand.
+\item Statements about behavior are checked by running the original engine, not by trusting the AI or the documentation.
+\item Numbers in the report must be traceable to a result file, a CI run or a pull request.
+\end{itemize}

@@ -1,0 +1,38 @@
+\subsection{Test Enhancement}
+
+Differential testing trusts the Python engine, so we first had to check that its own tests can hold the existing behavior in place.
+
+\begin{tabularx}{\linewidth}{@{}L r r@{}}
+\toprule
+ & \textbf{v0.6.6} & \textbf{Now} \\
+\midrule
+Regression tests (\code{_test.py}) & 80 & 173 \\
+Coverage (lines and branches) & 93.06\% & 95.78\% \\
+Mutation score of the matching engine & 74.66\% (501/671) & \textbf{90.01\%} (604/671) \\
+\bottomrule
+\end{tabularx}
+
+Of the 173 tests, 27 reproduce known bugs and are expected to fail. The two coverage values come from macOS and from Linux CI, and the amount of code also differs, so they only show a trend.
+
+\textbf{High coverage does not mean the results are checked.} In v0.6.6, only one branch of the main matching function, \code{_process_orders}, was never executed, so it looked almost fully tested. Yet of the 271 mutants that mutmut generated for it, 60 survived: the code was broken and no test failed. The largest group of gaps was boundary comparisons, such as \code{>=} changed to \code{>} in the stop trigger.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, bar width=1.1cm, width=0.82\linewidth, height=5cm, ymin=0, ymax=105,
+  symbolic x coords={a,b,c,d}, xtick=data, enlarge x limits=0.18,
+  xticklabels={v0.6.6\\(80 tests),Week 2\\(99 tests),Week 5\\(144 tests),Boundary tests\\(173 tests)},
+  xticklabel style={align=center, font=\small}, ylabel={Mutation score (\%)}, ylabel style={font=\small},
+  yticklabel style={font=\small}, axis lines*=left, ymajorgrids, grid style={gray!25},
+  nodes near coords, nodes near coords style={font=\small, /pgf/number format/.cd, fixed, fixed zerofill, precision=2}]
+\addplot[fill=teal!70, draw=none] coordinates {(a,74.66) (b,77.20) (c,77.35) (d,90.01)};
+\end{axis}
+\end{tikzpicture}
+\caption{Mutation score of the matching engine. All four measurements cover the same 671 mutants.}
+\end{figure}
+
+\textbf{More tests are not automatically stronger tests.} In week 2 we covered the missing short side and added missing assertions (\pr{54} to \pr{56}), which raised the score by 2.5 points. Weeks 3 and 4 added 45 more tests, but these mostly documented exceptions and known bugs, and they killed only one more mutant. Then \pr{97} added 29 tests aimed at the equivalence classes and boundaries in Section~D, and these killed 85 more.
+
+We classified all 67 remaining mutants: 43 are in \code{__repr__}, which no test covers; 15 are equivalent to the original code; and 9 are in internal checks that normal use never triggers. The measurement has two limits. First, the 90.01\% was measured by the author of \pr{97}, and the reviewer only checked samples; a new measurement is tracked in \issue{117}. Second, mutmut does not mutate functions with decorators, such as \code{Position.size}, so differential testing checks those values instead.
+
+\textbf{Bugs found.} While auditing the source we found 13 bugs in v0.6.6 (\issue{14} to \issue{22} and \issue{35} to \issue{38}). Three of them let a strategy see future data. All are outside the matching engine, in code that both engines share, so they do not affect the comparison. We fixed three (\pr{57}, \pr{71}, \pr{83}). For the other ten we wrote 27 tests that describe the correct behavior and are expected to fail. When someone fixes one of these bugs, the tests will report it.
