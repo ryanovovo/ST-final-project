@@ -2,7 +2,7 @@
 
 Appendix~\ref{app:terms} explains the trading terms in this section. The complete plan, with the test behind every case, is \href{\repo/blob/master/doc/test-strategy.md}{\code{doc/test-strategy.md}} (in Chinese) in our repository.
 
-The tests answer two questions. Are the existing Python tests strong enough to act as a safety net for the rewrite? And does the Rust engine behave like the original within the scope we promise to support? For the second question, the \textbf{test oracle} is the \emph{actual} behavior of the v0.6.6 Python engine, not its documentation or what we think is right, so Rust must reproduce even behavior that looks like a defect. Discrete results, such as order sizes and the bar of each fill, must be identical. In the acceptance tests, prices may differ by a relative error of $10^{-12}$ or an absolute error of $10^{-9}$, and cash, equity and profit by $10^{-9}$ or $10^{-6}$, all fixed in advance.
+The tests answer two questions. Are the existing Python tests strong enough to act as a safety net for the rewrite? And does the Rust engine behave like the original within the scope we promise to support? For the second question, the \textbf{test oracle} is the \emph{actual} behavior of the v0.6.6 Python engine, not its documentation or what we think is right, so Rust must reproduce even behavior that looks like a defect. Discrete results, such as order sizes and the bar of each fill, must be identical. Our specification, fixed before the acceptance matrix was written, allows entry and exit prices to differ by a relative error of $10^{-12}$ or an absolute error of $10^{-9}$, and cash, equity and profit by $10^{-9}$ (relative) or $10^{-6}$ (absolute).
 
 \subsection{Testing Scope}
 

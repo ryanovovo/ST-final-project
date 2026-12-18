@@ -16,7 +16,7 @@ Equity, drawdown & Cash plus unrealized profit; a fall of equity from its earlie
 Margin & The share of a position's value that must be covered by equity. A margin below 1 allows positions larger than the equity (leverage) \\
 Free margin & Equity that does not yet back open positions; it limits the size of new orders \\
 FIFO, \code{hedging} & By default an opposite order closes existing trades, oldest first. With \code{hedging=True} long and short trades coexist \\
-Trailing stop & A stop-loss that moves along with the price \\
+Trailing stop & A stop-loss that follows the price when it moves in the trade's favor and never moves back \\
 \code{exclusive_orders} & Each new order cancels waiting orders and closes the open position \\
 \code{trade_on_close} & Market orders fill at the close of the current bar instead of the open of the next one \\
 \code{finalize_trades} & Open trades are closed at the end of the backtest so that they appear in the results \\
