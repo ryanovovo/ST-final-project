@@ -1,0 +1,29 @@
+% 課程規定：A4、單行間距
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xeCJK}
+\usepackage{booktabs,tabularx,array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+% 依序使用電腦上有的字型；Overleaf 有 Noto CJK，Windows 有微軟正黑體
+\newcommand{\setcjk}[1]{\setCJKmainfont[AutoFakeBold=2.5,AutoFakeSlant]{#1}%
+  \setCJKsansfont[AutoFakeBold=2.5]{#1}\setCJKmonofont{#1}}
+\IfFontExistsTF{Noto Serif CJK TC}{\setcjk{Noto Serif CJK TC}}{%
+  \IfFontExistsTF{Microsoft JhengHei}{\setcjk{Microsoft JhengHei}}{%
+    \setcjk{AR PL UMing TW}}}
+\xeCJKsetup{CJKmath=true}
+\XeTeXlinebreaklocale "zh"
+
+\renewcommand{\thesection}{\Alph{section}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\setlist{nosep,leftmargin=1.6em}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\newcommand{\repo}{https://github.com/ryanovovo/ST-final-project}
+\newcommand{\pr}[1]{\href{\repo/pull/#1}{PR~\##1}}
+\newcommand{\issue}[1]{\href{\repo/issues/#1}{\##1}}
+\newcommand{\todo}[1]{\colorbox{yellow!60}{#1}}  % 繳交前要全部清掉
+\newenvironment{prompt}[1]{\begin{quote}\textbf{Prompt（#1）}\\}{\end{quote}}

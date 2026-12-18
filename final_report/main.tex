@@ -1,0 +1,20 @@
+% 期末報告主檔。在 final_report/ 執行：latexmk -xelatex main.tex
+% 各章放在 sections/，完成後在下面取消註解（#113）。
+\documentclass[a4paper,11pt]{article}
+\input{preamble}
+
+\begin{document}
+\input{sections/cover}                    % A. Cover Page
+\setcounter{section}{1}                   % 封面是 A，內文從 B 開始
+
+% \input{sections/executive-summary}      % B. Executive Summary
+% \input{sections/introduction}           % C. Introduction & Problem Statement
+% \input{sections/test-strategy}          % D. Test Strategy Document
+% \input{sections/core-work}              % E. Core Technical Work (Category 1)
+\setcounter{section}{5}                   % B–E 都加入後刪除這一行
+\input{sections/ai-process-statement}     % F. AI Process Statement
+% \input{sections/conclusion}             % G. Conclusion & Reflections
+
+% \appendix
+% \input{sections/appendix}
+\end{document}
