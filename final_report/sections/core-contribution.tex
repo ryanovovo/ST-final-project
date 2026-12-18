@@ -13,7 +13,7 @@ Not sent yet & \code{resample_apply} reveals closing prices up to 23 bars early 
 \bottomrule
 \end{tabularx}}
 
-\textbf{Our repository.} As of 2026-12-18 we had opened 58 pull requests (56 merged) and 61 issues (51 closed). Appendix~\ref{app:log} lists the main ones by area, and all 13 bug issues.
+\textbf{Our repository.} As of 2026-12-18 we had opened 58 pull requests (56 merged) and 61 issues (51 closed). Appendix~\ref{app:log} lists them.
 
 \subsection{Interaction Analysis}
 
@@ -21,7 +21,7 @@ Not sent yet & \code{resample_apply} reveals closing prices up to 23 bars early 
 
 Before sending \upstream{1447}, we found two open pull requests, \upstream{1410} and \upstream{1435}, for the same crash. Our description therefore explains how our approach differs, and offers to close our pull request, or to move the check for ambiguous timestamp units into a follow-up, if the maintainers prefer a smaller change.
 
-\textbf{Within the team.} Of our 56 merged pull requests, 47 were reviewed by another member, and reviewers requested changes 20 times. Two reviews that changed the result:
+\textbf{Within the team.} Of our 56 merged pull requests, 47 were reviewed by another member, and reviewers requested changes 19 times. Two reviews that changed the result:
 
 \begin{itemize}
 \item \textbf{\pr{74}:} the reviewer found that with \code{float32} prices exactly at a trigger, one engine filled the order and the other did not. The Rust engine now rejects such data explicitly.
@@ -32,6 +32,6 @@ Before sending \upstream{1447}, we found two open pull requests, \upstream{1410}
 
 \textbf{Were our changes merged upstream?} Not yet. Both pull requests are still waiting for review.
 
-\textbf{Did we find real bugs?} Yes. We recorded them in 13 issues. Three of these let a strategy see future prices, which makes results look too good: indicators kept in a list (\issue{14}), \code{resample_apply} on hourly data (\issue{15}), and the trailing stop of a built-in strategy (\issue{36}). All are outside the matching engine, in code that both engines share, so they do not affect the comparison. We fixed the three in the table above. For the other ten we wrote 27 tests that describe the correct behavior and are expected to fail, so that a later fix is noticed.
+\textbf{Did we find real bugs?} Yes. We recorded them in 13 issues. Three of these let a strategy see future prices, which makes results look too good: indicators kept in a list (\issue{14}), \code{resample_apply} on hourly data (\issue{15}), and the trailing stop of a built-in strategy (\issue{36}). All 13 concern code outside the matching engine that both engines share, so they do not affect the comparison. We fixed three (\issue{15}, \issue{21}, \issue{22}). For the other ten we wrote 27 tests that describe the correct behavior and are expected to fail, so that a later fix is noticed.
 
 \textbf{Did our tests catch regressions?} Yes. A regression here means that the rewrite behaves differently from the original. The clearest example came from the random strategies. After a short position was partly offset, \code{Order.size} of its stop-loss order was the integer \code{20} in Python but the float \code{20.0} in Rust. The trades and statistics were identical, so comparing only final results would have missed it, but a strategy can read the difference. After the fix in \pr{104}, 3,000 random strategies ran without a mismatch. This case is now also a fixed acceptance case, and a pull request cannot be merged unless the \code{differential} check, which runs all 231 cases, passes.

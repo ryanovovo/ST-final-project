@@ -1,6 +1,6 @@
 \subsection{Test Enhancement}
 
-Differential testing takes the Python engine as correct, so an accidental change to that engine would go unnoticed. Its own regression tests must catch it, and we first measured whether they could.
+Differential testing takes the Python engine as correct, so it would blame Rust for an accidental change to the Python engine. The regression tests of the Python engine must catch such a change, and we first measured whether they could.
 
 \begin{tabularx}{\linewidth}{@{}L r r@{}}
 \toprule
@@ -12,11 +12,11 @@ Mutation score of the matching engine & 74.66\% (501/671) & \textbf{90.01\%} (60
 \bottomrule
 \end{tabularx}
 
-The two coverage values show only a trend: the code has grown, and the current value also includes 47 tests that compare the engines.
+The two coverage values show only a trend: the code has grown, and the current value also includes the 47 tests of the Rust engine, most of which compare it with Python.
 
-\textbf{High coverage does not mean the results are checked.} In v0.6.6, only one branch of the main matching function, \code{_process_orders}, was never executed, so it looked almost fully tested. Yet 60 of its 271 mutants survived: the code was changed and no test failed. Some of these changed only a warning text, but across the engine 59 survivors changed real behavior. The largest group, 21 mutants, was boundary comparisons, such as \code{>=} changed to \code{>} in the stop trigger.
+\textbf{High coverage does not mean the results are checked.} In v0.6.6, only one branch of the main matching function, \code{_process_orders}, was never executed, so it looked almost fully tested. Yet 60 of its 271 mutants survived: the code was changed and no test failed. Some of these changed only a warning text. But we classified 59 of the 127 survivors in the whole engine as changes in behavior (nine later proved equivalent). The largest group of these, 21 mutants, was boundary comparisons, such as \code{>=} changed to \code{>} in the stop trigger.
 
-\textbf{More tests are not automatically stronger tests} (Figure~\ref{fig:mutation}). In project week 2 we covered the missing short side and added missing assertions (\pr{54} to \pr{56}), which raised the score by 2.5 points. By week 5 the suite had 45 more tests, but only one more mutant was killed: 31 of these tests reproduce known bugs outside the engine, and most others cover exceptions and optimizer options. Then \pr{97} added 29 tests aimed at the classes and boundaries of Section~D, and these killed 85 more.
+\textbf{More tests are not automatically stronger tests} (Figure~\ref{fig:mutation}). In project week 2 we covered the missing short side and added missing assertions (\pr{54} to \pr{56}), which raised the score by 2.5 points. From the end of week 2 to week 5 the suite grew by 45 tests, but only one more mutant was killed: 31 of these tests concern known bugs outside the engine and were left out of the measurement, and most others cover exceptions and optimizer options. Then \pr{97} added 29 tests aimed at the classes and boundaries of Section~D, and these killed 85 more.
 
 \begin{figure}[ht]
 \centering

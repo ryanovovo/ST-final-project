@@ -1,6 +1,6 @@
 \section{AI Process Statement}
 
-We used AI tools heavily. This section states which tools we used, quotes two prompts that worked well, and explains how we checked the output.
+We used AI tools heavily in this project.
 
 \subsection{Tools Used}
 
@@ -17,7 +17,7 @@ We used AI tools heavily. This section states which tools we used, quotes two pr
 
 The team also used ChatGPT/Codex (\todo{who used it, and for what}).
 
-The AI drafted and executed; the team decided on the scope, which differences to accept, which bugs to fix, what to send upstream and what to merge. AI-written code had to pass the same CI as any other code, and most pull requests were also reviewed by another member.
+The AI drafted and executed; the team decided on the scope, which differences to accept, which bugs to fix, what to send upstream and what to merge. AI-written code had to pass the same CI as any other code, and most pull requests were also reviewed by another member. Members approved AI-drafted reviews before they were posted.
 
 \subsection{Prompts}
 
@@ -28,9 +28,9 @@ Both prompts are quoted in the original Chinese, including a typo.
 \emph{Read the whole code base and see what potential problems there might be.}
 \end{quote}
 
-\textbf{Result:} a list that included 9 problems that silently give wrong results, and 13 cases where valid use crashes or contradicts the documentation. We asked for draft issues and read them before publishing anything. Related problems were grouped into nine bug issues (\issue{14} to \issue{22}), and four separate causes were later split off (\issue{35} to \issue{38}), which gives the 13 bug issues in this report.
+\textbf{Result:} a list that included 22 problems: some silently give wrong results, others crash on valid use or contradict the documentation. We read draft issues before publishing anything, grouped related problems into nine issues (\issue{14} to \issue{22}), and later split off four separate causes (\issue{35} to \issue{38}). These are the 13 bug issues in this report.
 
-\textbf{Why it worked:} the scope was clear, but the goal was open and did not suggest an answer. Most entries came with output from running the code, and a person read every draft.
+\textbf{Why it worked:} the scope was clear, but the goal was open and did not suggest an answer. Most entries came with output from running the code, and no issue was opened before a member had approved the drafts.
 
 \begin{quote}
 \textbf{Prompt 2 (2026-11-20):} 「用獨立的agent去review你寫的，最多5輪」\\
@@ -48,7 +48,7 @@ We do not accept an AI's description of its own work as evidence. These three mi
 \begin{enumerate}
 \item \textbf{A wrong rule (\pr{72}).} The AI-drafted Test Strategy Document said that when the open jumps past a trigger price, the order fills at the open. A separate AI agent ran the original engine and found that this is false for stop-limit orders, which can fill at the stop price even when it lies outside the bar's range. The corrected rule was still incomplete: in the pull request, a teammate reproduced the cases on v0.6.6 and showed one where the order does not fill at all. \code{test_b17_stop_limit_after_a_gap} now pins both results (\pr{97}).
 
-\item \textbf{A test that missed a fault (\pr{56}).} In the first AI-written assertions for \code{test_position_close_portion}, the expected values were derived from the number of closes that actually happened. Mutation testing changed \texttt{* portion} to \texttt{/ portion}, so that every partial close became a full close, and the test still passed. It caught the fault only after we wrote out the expected sizes for repeatedly closing half of 10 units: 5, 2, 2, 1.
+\item \textbf{A test that missed a fault (\pr{56}).} In the first AI-written assertions for \code{test_position_close_portion}, the expected values were derived from the number of closes that actually happened. Mutation testing changed \texttt{* portion} to \texttt{/ portion}, so that every partial close became a full close, and the test still passed. It caught the fault only after we wrote out the expected sizes for repeatedly closing half of 10 units: 5, 2, 2, 1 (Python rounds 2.5 and 1.5 to 2).
 
 \item \textbf{An overstated claim (\pr{110}).} The AI-drafted speech for our progress report said that all 231 acceptance cases match. While preparing the final report, a teammate compared this with the acceptance document: 223 cases match, and the other 8 are a known difference, unsupported features and a framework check (\pr{112}).
 \end{enumerate}
