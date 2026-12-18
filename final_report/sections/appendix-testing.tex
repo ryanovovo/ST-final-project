@@ -13,8 +13,10 @@ SL, TP & Stop-loss and take-profit: orders attached to a trade that close it at 
 Long, short & A position that gains when the price rises, or when it falls \\
 Gap & The open of a bar jumps past a trigger price \\
 Equity, drawdown & Cash plus unrealized profit; a fall of equity from its earlier peak \\
-Margin & The share of a position's value that must be covered by equity. A margin below 1 allows leverage \\
+Margin & The share of a position's value that must be covered by equity. A margin below 1 allows positions larger than the equity (leverage) \\
+Free margin & Equity that does not yet back open positions; it limits the size of new orders \\
 FIFO, \code{hedging} & By default an opposite order closes existing trades, oldest first. With \code{hedging=True} long and short trades coexist \\
+Trailing stop & A stop-loss that moves along with the price \\
 \code{exclusive_orders} & Each new order cancels waiting orders and closes the open position \\
 \code{trade_on_close} & Market orders fill at the close of the current bar instead of the open of the next one \\
 \code{finalize_trades} & Open trades are closed at the end of the backtest so that they appear in the results \\
@@ -93,7 +95,7 @@ B19 & \code{test_invalid_trade_sl_tp_raises} & Once \\
 \bottomrule
 \end{xltabular}}
 
-\section{Mutants That Survive}
+\section{Mutants Not Killed}
 \label{app:mutants}
 
 \begin{tabularx}{\linewidth}{@{}L r@{}}
@@ -154,7 +156,7 @@ Sending fixes upstream & \issue{67}, \issue{87} \\
 \bottomrule
 \end{tabularx}}
 
-\textbf{All 58 pull requests in our repository.}
+\textbf{All 58 pull requests up to \pr{119}.}
 
 {\footnotesize
 \begin{xltabular}{\linewidth}{@{}l l L@{}}

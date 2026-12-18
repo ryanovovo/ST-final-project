@@ -17,7 +17,7 @@ We used AI tools heavily in this project.
 
 The team also used ChatGPT/Codex (\todo{who used it, and for what}).
 
-The AI drafted and executed; the team decided on the scope, which differences to accept, which bugs to fix, what to send upstream and what to merge. AI-written code had to pass the same CI as any other code, and most pull requests were also reviewed by another member. Members approved AI-drafted reviews before they were posted.
+The AI drafted and executed; the team decided on the scope, which differences to accept, which bugs to fix, what to send upstream and what to merge. AI-written code had to pass the same CI as any other code, and most pull requests were also reviewed by another member. AI-drafted reviews were confirmed by a member before posting, as the one on \pr{109} states.
 
 \subsection{Prompts}
 
@@ -46,7 +46,7 @@ Both prompts are quoted in the original Chinese, including a typo.
 We do not accept an AI's description of its own work as evidence. These three mistakes really happened:
 
 \begin{enumerate}
-\item \textbf{A wrong rule (\pr{72}).} The AI-drafted Test Strategy Document said that when the open jumps past a trigger price, the order fills at the open. A separate AI agent ran the original engine and found that this is false for stop-limit orders, which can fill at the stop price even when it lies outside the bar's range. The corrected rule was still incomplete: in the pull request, a teammate reproduced the cases on v0.6.6 and showed one where the order does not fill at all. \code{test_b17_stop_limit_after_a_gap} now pins both results (\pr{97}).
+\item \textbf{A wrong rule (\pr{72}).} The AI-drafted Test Strategy Document said that when the open jumps past a trigger price, the order fills at the open. A separate AI agent ran the original engine and found that this is false for stop-limit orders, which can fill at the stop price even when it lies outside the bar's range. The corrected rule was still incomplete: in the pull request, a teammate reproduced the cases on v0.6.6 and showed one where the order does not fill in the first pass. \code{test_b17_stop_limit_after_a_gap} now pins both results (\pr{97}).
 
 \item \textbf{A test that missed a fault (\pr{56}).} In the first AI-written assertions for \code{test_position_close_portion}, the expected values were derived from the number of closes that actually happened. Mutation testing changed \texttt{* portion} to \texttt{/ portion}, so that every partial close became a full close, and the test still passed. It caught the fault only after we wrote out the expected sizes for repeatedly closing half of 10 units: 5, 2, 2, 1 (Python rounds 2.5 and 1.5 to 2).
 

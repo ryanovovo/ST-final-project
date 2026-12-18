@@ -13,7 +13,7 @@ Not sent yet & \code{resample_apply} reveals closing prices up to 23 bars early 
 \bottomrule
 \end{tabularx}}
 
-\textbf{Our repository.} As of 2026-12-18 we had opened 58 pull requests (56 merged) and 61 issues (51 closed). Appendix~\ref{app:log} lists them.
+\textbf{Our repository.} As of 2026-12-18, up to \pr{119}, we had opened 58 pull requests (56 merged) and 61 issues (51 closed). Appendix~\ref{app:log} lists them.
 
 \subsection{Interaction Analysis}
 
@@ -34,4 +34,4 @@ Before sending \upstream{1447}, we found two open pull requests, \upstream{1410}
 
 \textbf{Did we find real bugs?} Yes. We recorded them in 13 issues. Three of these let a strategy see future prices, which makes results look too good: indicators kept in a list (\issue{14}), \code{resample_apply} on hourly data (\issue{15}), and the trailing stop of a built-in strategy (\issue{36}). All 13 concern code outside the matching engine that both engines share, so they do not affect the comparison. We fixed three (\issue{15}, \issue{21}, \issue{22}). For the other ten we wrote 27 tests that describe the correct behavior and are expected to fail, so that a later fix is noticed.
 
-\textbf{Did our tests catch regressions?} Yes. A regression here means that the rewrite behaves differently from the original. The clearest example came from the random strategies. After a short position was partly offset, \code{Order.size} of its stop-loss order was the integer \code{20} in Python but the float \code{20.0} in Rust. The trades and statistics were identical, so comparing only final results would have missed it, but a strategy can read the difference. After the fix in \pr{104}, 3,000 random strategies ran without a mismatch. This case is now also a fixed acceptance case, and a pull request cannot be merged unless the \code{differential} check, which runs all 231 cases, passes.
+\textbf{Did our tests catch regressions?} Yes. A regression here means that the rewrite behaves differently from the original. The clearest example came from the random strategies. After a short position was partly closed by an opposite order, \code{Order.size} of its stop-loss order was the integer \code{20} in Python but the float \code{20.0} in Rust. The trades and statistics were identical, so comparing only final results would have missed it, but a strategy can read the difference. After the fix in \pr{104}, 3,000 random strategies ran without a mismatch. This case is now also a fixed acceptance case, and a pull request cannot be merged unless the \code{differential} check, which runs all 231 cases, passes.
