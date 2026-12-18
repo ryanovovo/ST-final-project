@@ -1,0 +1,28 @@
+% 期末報告主檔。在 final_report/ 執行：latexmk -xelatex main.tex
+% 分工見 #113。各段寫在 sections/ 的對應檔案，檔案存在就會自動加入，不需要修改主檔。
+\documentclass[a4paper,11pt]{article}
+\input{preamble}
+
+\begin{document}
+\input{sections/cover}                           % A 廖友綸
+
+% 檔案自己寫 \section{...}；第一個參數讓章節字母在缺章時也正確
+\sectionfile{1}{executive-summary}               % B 廖友綸
+\sectionfile{2}{introduction}                    % C 曾紹幃
+\sectionfile{3}{test-strategy}                   % D 廖友綸
+
+% E 由三個人寫，檔案從 \subsection{...} 開始
+\setcounter{section}{4}
+\section{Core Technical Work: Open Source Contribution}
+\optionalinput{core-contribution}                % E-1 廖友綸
+\optionalinput{core-test-enhancement}            % E-2 廖友綸
+\optionalinput{core-rust-engine}                 % E-3 曾紹幃
+\optionalinput{core-differential-testing}        % E-4 林悦揚
+\optionalinput{core-performance}                 % E-5 林悦揚
+
+\sectionfile{5}{ai-process-statement}            % F 廖友綸
+\sectionfile{6}{conclusion}                      % G 曾紹幃
+
+\appendix
+\optionalinput{appendix}                         % 曾紹幃
+\end{document}
