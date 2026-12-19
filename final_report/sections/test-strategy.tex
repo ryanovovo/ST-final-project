@@ -115,7 +115,7 @@ B19 & New \code{trade.sl} or \code{trade.tp} & 0, negative, infinity: \code{Asse
 \midrule
 GitHub Actions & Runs on every pull request; \code{lint}, \code{coverage}, \code{build} and \code{differential} must pass before merging & Did a change break existing behavior? \\
 coverage.py & Lines and branches, no source lines excluded; CI fails below 92\% & Which branches never run? \\
-mutmut, cargo-mutants & Mutate only the matching engine: 671 Python and 587 Rust mutants & Do the tests fail when the engine is broken? \\
+mutmut, cargo-mutants & Mutate only the matching engine: 671 Python and 677 Rust mutants & Do the tests fail when the engine is broken? \\
 Hypothesis & Generates valid price bars, fees and settings for fixed order programs; the same 32 examples for each of three groups of features on every CI run & Do both engines agree on market data we did not choose? \\
 Random strategies & Mix orders, cancellations and partial closes; 200 programs per CI run, each replayable by its number & Do both engines agree on combinations nobody thought of? \\
 cargo-fuzz & Compares FIFO, fees, cash and equity with a small, independent accounting model; 20 seconds per CI run & Does the Rust engine panic or miscount money? \\
