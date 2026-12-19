@@ -6,18 +6,17 @@ We moved the matching engine of Backtesting.py to Rust and built a repeatable bo
 that it behaves like the original. The three questions from Chapter~C have these answers:
 
 \begin{enumerate}
-  \item \textbf{Is the oracle tested well enough?} Much better than before. The mutation score
-    of the Python engine rose from 74.66\% % #117
-    to 90.01\%. % #117
-    Most of the gain came from tests written for specific equivalence classes and boundaries
-    (\pr{97}).
+  \item \textbf{Is the oracle tested well enough?} The Python mutation score rose from 74.66\%
+    to 90.01\% (604 of 671 mutants detected). Tests for specific equivalence classes and
+    boundaries accounted for most of the gain (\pr{97}, \pr{123}).
   \item \textbf{Do the engines agree?} In the acceptance inventory, 223 of 231 rows matched. The
     other eight are one accepted difference under \texttt{python -O}, six unsupported features
     that are rejected explicitly, and one row that checks that the comparison detects a broken
     engine. There was no unexplained mismatch.
-  \item \textbf{Would the tests notice a fault?} Yes, for the faults we tried. The comparison
-    detected deliberately broken engines, and random strategies found a real difference in type
-    that the final results did not show.
+  \item \textbf{Would the tests notice a fault?} On \texttt{1b3e63d}, differential tests detected
+    511 of 670 viable Rust mutants. Native tests caught another 129, bringing the total to
+    640 of 670 (95.5\%). Of the remaining 30, 29 survived and one timed out (\pr{123}).
+    Random strategies also exposed a type difference that final results alone had hidden.
 \end{enumerate}
 
 This is evidence for a defined scope and a finite set of cases, not a proof for every input. It
@@ -49,10 +48,11 @@ Each member also names the one item that was hardest for them:
 
 \begin{itemize}
   \item \textbf{廖友綸:} \todo{To be supplied by 廖友綸.}
-  \item \textbf{曾紹幃:} Reproducing the state inside a bar. A warning handler can inspect the queue,
-    or cancel orders, while the engine is still processing them. The Rust engine had to show the
-    same half-finished state as Python at that moment, and it had to allow the handler to call back
-    into it safely (\pr{74}, \pr{91}). \todo{Draft from PR records: 曾紹幃 to confirm.}
+  \item \textbf{曾紹幃:} My biggest challenge was getting Rust to call Python's warning handler
+    at the right moment. In one test, the margin warning came after the long position closed
+    but before the sell order left the queue (\pr{91}). In another, the handler cancelled the
+    next order before it could fill (\pr{74}). I learned to test what the handler can see and
+    change while the engine is still processing a bar.
   \item \textbf{林悦揚:} \todo{To be supplied by 林悦揚.}
 \end{itemize}
 
