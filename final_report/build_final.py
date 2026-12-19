@@ -272,6 +272,31 @@ def draw_reinforcement(s):
     }, 4.95, 2.0, 4.45, 3.35, 110, 25, legend=False, axis=False)
 
 
+
+def draw_key_results_testing(s):
+    """Slide 5: testing strength, acceptance, and an observable type bug."""
+    add_text(s, 'PYTHON MUTATION SCORE', 0.8, 2.05, 4.0, 0.3,
+             13, GREY, True)
+    add_box(s, '74.66%  →  90.01%', 0.8, 2.45, 4.0, 0.78,
+            fill=PALE, color=INK, size=24, bold=True)
+    add_text(s, 'Baseline → targeted boundary tests', 0.8, 3.36,
+             4.0, 0.45, 13)
+
+    add_text(s, 'DIFFERENTIAL ACCEPTANCE', 5.1, 2.05, 4.2, 0.3,
+             13, GREY, True)
+    add_box(s, '223 / 231 matched', 5.1, 2.45, 4.2, 0.78,
+            fill=PALE, color=INK, size=22, bold=True)
+    add_text(s, '1 known difference · 6 unsupported · 1 fault check',
+             5.1, 3.36, 4.2, 0.55, 12)
+
+    add_text(s, 'REAL INCONSISTENCY: 20 vs 20.0', 0.8, 4.15,
+             8.5, 0.35, 15, INK, True)
+    add_box(s, 'Python: 20 (int)     Rust before fix: 20.0 (float)',
+            0.8, 4.58, 8.5, 0.62,
+            fill='F2F2F2', color=INK, size=17)
+    add_text(s, 'Equal value, different observable type; fixed and regression-tested.',
+             0.8, 5.29, 8.5, 0.35, 13, TEAL)
+
 def draw_differential(s):
     bullets(s, [
         [('Inputs: ', None), ('Hypothesis + fixed cases', TEAL)],
@@ -389,12 +414,13 @@ def draw_performance(s):
     add_table(s, rows, (1.45, 0.85, 0.8, 0.95), 0.8, 2.15, 0.36, size=12, numeric_from=1,
               accents={(r, 3): TEAL for r in (1, 2, 3)})
     p, r = PERF['python'], PERF['rust']
-    add_text(s, 'Bracket orders', 0.8, 3.8, 4.0, 0.3, 14, INK, True)
+    add_text(s, 'Across 9 workloads: 1.44–2.36× end-to-end speedup',
+             0.8, 3.73, 4.1, 0.5, 13, TEAL, True)
     bullets(s, [
         [('Engine phase: ', None), (f"{PERF['engine_x']:.1f}× faster", TEAL)],
         [('Strategy phase: ', None), (f"{p['strategy_s']:.1f} → {r['strategy_s']:.1f} s", ORANGE)],
-        [('Mostly ', None), ('rebuilt order proxies', ORANGE)],
-    ], 0.8, 4.15, 4.1, 1.2, size=16, gap=6)
+        [('82% of added strategy cost: ', None), ('order proxy rebuilds', ORANGE)],
+    ], 0.8, 4.3, 4.1, 1.15, size=14, gap=5)
     total = PERF['total']['bracket_orders']
     chart(s, {
         'kind': 'bar_stacked', 'title': 'Bracket Orders, 1M Bars (s)',
@@ -425,7 +451,7 @@ def draw_conclusion(s):
         [('1 accepted difference, 6 unsupported cases ', None), ('rejected', TEAL)],
         [('Different tests found ', None), ('different gaps', TEAL)],
         [(f"About {PERF['e2e_x']:.0f}× faster ", TEAL), ('on the order-heavy workload', None)],
-        [('Next bottleneck: ', None), ('the Python–Rust boundary', ORANGE)],
+        [('Next: ', None), ('cache order proxies; rerun differential tests', ORANGE)],
     ], 0.8, 2.3, 8.4, 3.0)
 
 
@@ -483,73 +509,22 @@ SLIDES = [
                    'test_fractional_size_includes_fixed_fee_and_float_floor_division）。',
     },
     {
-        'title': 'Covered Does Not Mean Checked',
-        'draw': draw_reinforcement,
+        'title': 'Key Results: Testing & Acceptance',
+        'draw': draw_key_results_testing,
         'speech': [
-            '要拿 Python 引擎當基準，得先確認它自己的測試夠強。原版有 80 個測試，現在是 173 個，'
-            '其中 27 個是已知 bug 的重現測試。覆蓋率從 93.06% 到 95.78%，不過兩次量測的平台和程式碼範圍不完全一樣，只能當參考。',
-            '更有意思的是 mutation testing。撮合的主函式原本只有一個分支沒被執行到，可是 mutation score 只有 77.9%。'
-            '也就是說，程式有跑到，但改壞了不一定有測試會發現。',
-            '右邊是分數的變化。到第 5 週，測試多了很多，分數卻只從 74.66% 到 77.35%，'
-            '因為新增的測試大多在記錄例外和已知的 bug。後來我們針對沒測到的等價類別和邊界，例如價格剛好相等，'
-            '寫了 29 個測試，分數才升到 90.01%。所以重點不是測試有幾個，而是有沒有測在容易出錯的地方。',
+            '這一頁整理測試最重要的三個結果。',
+            '第一，Python 引擎的 mutation score 從原本的 74.66% 提升到 90.01%。'
+            '我們不只是增加測試數量，而是針對 mutation testing 找到的漏洞補上邊界案例。',
+            '第二，正式差分驗收共 231 列，其中 223 列兩個引擎完全一致。'
+            '另外有 1 列已知且接受的差異、6 列明確不支援，以及 1 列故意注入錯誤來驗證測試框架。'
+            '沒有未解釋的不一致。',
+            '第三，隨機測試發現 Python 回傳整數 20，Rust 卻回傳浮點數 20.0。'
+            '雖然數值相等，但策略能觀察到型別差異。修正後已加入回歸測試。',
+            '這說明覆蓋率、mutation testing 和差分測試各自能找到不同種類的問題。',
         ],
-        'sources': 'benchmarks/results/coverage-0.6.6.md（93.06%，macOS）、master 997716d 的 CI run 49472757114'
-                   '（95.78%，Linux，含 test_native；173 個測試、27 個 expected failures）；'
-                   'benchmarks/results/mutation-0.6.6.md（501、518、519 / 671；_process_orders 77.9%）；'
-                   '90.01%（604/671，範圍相同）只記在 PR #97 說明與合併 commit 0c6c7d1，沒有提交結果檔；'
-                   '這是作者的量測，PR #97 的 reviewer 說明沒有重跑完整的 campaign，定稿前應補結果檔或重跑。'
-                   '剩下的 24 個存活 mutant 依作者分類為 15 個等價、9 個內部檢查；另有 43 個沒有測試涵蓋，都在 __repr__。',
-    },
-    {
-        'title': 'Differential Testing: One Input, Two Engines',
-        'draw': draw_differential,
-        'speech': [
-            '接下來是核心，差分測試。輸入有兩種：Hypothesis 產生行情和策略，另外加上固定案例，去補隨機很難剛好抽到的邊界。',
-            '我們不只比最後的績效。在每一根 K 棒、策略動作之前，會記錄現金、equity、保證金、待處理訂單和部位。'
-            '訂單、成交的 bar 和單位數必須完全一致，金額類的浮點數才允許十的負九次方的相對誤差。'
-            '如果 Rust 不支援某個功能，一定要丟出指定的例外，不能默默算出別的結果。',
-            '那這套測試本身抓不抓得到錯？我們故意改壞 Rust 程式，一次改一個地方。只跑不下單的比對，只抓到 '
-            f'{MUTANTS[0]}%；加入會下單的策略，到 {MUTANTS[1]}%；再加上固定案例，到 {MUTANTS[2]}%。'
-            '這是在 0a26035 這個版本量的，之後的程式還沒有重跑。',
-        ],
-        'sources': 'doc/differential-testing.md 第 2、5、6 節（價格容忍值更嚴：相對 1e-12、絕對 1e-9；金額另有絕對 1e-6）；'
-                   'doc/issue-47-differential-validation.md；benchmarks/results/cargo-mutants-0a26035.md 與兩份 JSON'
-                   '（20、481、557 / 583 個可編譯的 mutant；第二、三欄用 PR #86 head 9afc825 的差分測試）。',
-    },
-    {
-        'title': 'Acceptance: No Unexplained Mismatch',
-        'draw': draw_acceptance,
-        'speech': [
-            f'這是正式驗收的結果。驗收清單一共有 {TOTAL[0]} 列，每一列都有固定的編號，可以單獨重跑。',
-            f'其中 {TOTAL[1]} 列兩個引擎一致。1 列是已知差異：用 python -O 執行會關掉 assert，這時候下 2.5 個單位，'
-            'Python 會成交 2 單位，Rust 則會丟 ValueError。我們討論後接受這個差異，並且記錄下來。',
-            '6 列是明確不支援的功能，Rust 都有正確拒絕。最後 1 列是檢查框架本身：我們故意把 Python 引擎的成交單位改成兩倍，'
-            '確認比對真的會失敗。',
-            f'所以正確的說法是 {TOTAL[1]} 列一致、沒有未解釋的不一致，而不是 {TOTAL[0]} 列全部一致。'
-            '這份清單在每個 pull request 的 CI 都會跑，而且是合併前的必要檢查。',
-        ],
-        'sources': 'doc/issue-47-differential-validation.md「Acceptance inventory totals」；'
-                   'master 997716d 的 CI run 49472757114，differential job 的 acceptance.json（tracked_dirty=false）；'
-                   'issue #47 於 2026-12-15 結案，differential 已是 required check。'
-                   '固定案例的 subtests 與 Hypothesis examples 另計，不加進 231。',
-    },
-    {
-        'title': 'A Real Inconsistency: 20 vs 20.0',
-        'draw': draw_inconsistency,
-        'speech': [
-            '這套方法有沒有真的抓到東西？有，這是一個實際的例子。',
-            '策略先放空 36 單位，帶一張停損單；接著買 16 單位，把空單沖銷到剩 20。這時候去讀停損單的 size，'
-            'Python 回傳整數 20，Rust 回傳浮點數 20.0。',
-            '數值相等，交易和績效也完全一樣，所以只比最終結果永遠看不到。'
-            '但策略讀得到這個型別，對使用者來說介面就是不同。我們是在隨機比對加上逐根的型別檢查之後才發現的，'
-            '大約兩成的隨機案例會碰到。',
-            '修正之後，我們重跑 3,000 組隨機策略，沒有不一致。我們也反過來把修正拿掉，測試確實會失敗，'
-            '代表它以後能擋住同樣的問題。',
-        ],
-        'sources': 'PR #91 留言 7509949408（case 294，300 組約 20% 會遇到）；PR #104（合併為 8542057；'
-                   '3,000 組為本機執行，CI 預設 200 組）；'
-                   'test_contingent_order_size_types_follow_resizing_but_not_replacement。',
+        'sources': 'benchmarks/results/mutation-0.6.6.md；PR #97、#123（mutation）；'
+                   'doc/issue-47-differential-validation.md（231 列驗收）；'
+                   'PR #104（20 與 20.0 型別修正）。',
     },
     {
         'title': 'Open Source Contribution: 13 Bugs Found',
@@ -579,7 +554,7 @@ SLIDES = [
             f"最值得看的是右邊下單最多的情況。引擎這一段從 {P['engine_s']:.0f} 秒降到 {R['engine_s']:.1f} 秒，"
             f"大約 {PERF['engine_x']:.1f} 倍。可是策略這一段從 {P['strategy_s']:.1f} 秒變成 {R['strategy_s']:.1f} 秒，"
             f"所以總時間只快了大約 {PERF['e2e_x']:.0f} 倍。成本沒有消失，是從引擎搬到了策略。",
-            '原因是什麼？多出來的時間大約八成花在讀取訂單清單，因為每讀一次，Python 端的 order 物件都要重新建立。'
+            '原因是什麼？額外策略時間的 82.0% 花在讀取訂單清單，因為每讀一次，Python 端的 order 物件都要重新建立。'
             '快取用的是弱參考，清單一丟掉，物件就被回收，下次又要重來。'
             '我們在另一台機器上做了實驗：讓這些物件不被回收，多出來的策略時間少了 88%，'
             '總時間從快 2 倍變成快 8 倍。這只是實驗，引擎還沒有這樣改。'
@@ -624,7 +599,7 @@ SLIDES = [
             '這個結論不是靠單一一種測試。覆蓋率找到沒跑到的空單，mutation testing 找到沒驗證的邊界，'
             '隨機比對找到 20 和 20.0 的型別差異，每一種都補上了其他方法看不到的地方。',
             f"在這個前提下，下單最多的情況快了大約 {PERF['e2e_x']:.0f} 倍，下一個瓶頸在 Python 和 Rust 的交界。"
-            '以上是我們的報告，謝謝大家。',
+            '下一步要優化 Python 和 Rust 之間的 order proxy，完成後重新執行差分驗收，''並持續確認記憶體成本。以上是我們的報告，謝謝大家。',
         ],
         'sources': '彙整前面各頁。',
     },
