@@ -453,13 +453,14 @@ SLIDES = [
         'title': 'Approach: Swap Only the Matching Engine',
         'draw': draw_architecture,
         'speech': [
-            '我們的做法是差分測試。看這張圖，左邊是同一份輸入：同樣的行情、同樣的策略、同樣的設定，同時交給兩個引擎跑。',
+            '我們用差分測試。圖左邊的行情、策略和設定都相同，先用 Python 引擎跑一次，再用 Rust 引擎跑一次。',
             '上面這條是原版 0.6.6，它實際的行為就是我們的標準答案，也就是 oracle。下面這條是待測的 Rust 版本。'
             '跑的時候，每一根 K 棒都記錄訂單、交易和現金，最後再比對兩邊的結果是不是一致。',
             '兩條路唯一的差別，是橘色這一塊。我們沒有整個重寫，只把撮合引擎搬到 Rust，也就是訂單撮合、部位和資金的計算，'
             '因為下單多的時候，這裡最花時間。策略、逐根 K 棒的迴圈和績效統計，兩邊用的是同一份 Python 程式。'
             '所以結果如果不一樣，問題就在撮合引擎或它和 Python 的介面。',
-            '對使用者來說，策略不用改，只要把 engine 設成 rust 就可以。',
+            '在支援範圍內，策略不用改，只要把 engine 設成 rust 就可以。'
+            '如果用自訂函式計算手續費，Rust 引擎會在策略初始化前就明確報錯。',
         ],
         'sources': 'doc/architecture.md 第 6 節；doc/differential-testing.md 第 2 節；rust/README.md；'
                    'PR #64、#74、#91（三批實作）；benchmarks/results/issue-12-analysis.md（選撮合引擎的 profiling 依據）。'
