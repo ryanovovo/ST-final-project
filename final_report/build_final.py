@@ -209,17 +209,23 @@ def chart(slide, spec, x, y, w, h, maximum=None, unit=None, legend=True, axis=Tr
 
 # --- slides ----------------------------------------------------------------
 
-def draw_goal(s):
-    data = add_box(s, 'Same data,\nstrategy, settings', 0.8, 2.75, 2.0, 0.9)
-    oracle = add_box(s, 'Python engine v0.6.6\n(oracle)', 3.55, 2.25, 2.5, 0.8, TEAL, WHITE, bold=True)
-    rust = add_box(s, 'Rust engine\n(under test)', 3.55, 3.35, 2.5, 0.8, ORANGE, WHITE, bold=True)
-    compare = add_box(s, 'Compare every\nobservable result', 6.8, 2.75, 2.4, 0.9)
-    for a, b in ((data, oracle), (data, rust), (oracle, compare), (rust, compare)):
-        connect(s, a, b)
-    bullets(s, [
-        [('First: ', None), ('the refactor changes no behavior', TEAL)],
-        [('Second: ', None), ('it runs faster', TEAL)],
-    ], 0.8, 4.45, 8.4, 0.9, gap=8)
+def draw_problem(s):
+    """Slide 2: one changed character passes the original tests but moves the profit."""
+    add_text(s, 'We changed one character in v0.6.6', 0.8, 2.1, 4.9, 0.3, 14, GREY, True)
+    add_table(s, [
+        ('', 'Original', 'Changed'),
+        ('Buy stop triggers when', 'high >= stop', 'high > stop'),
+        ('The original 80 tests', 'All pass', 'All pass'),
+        ('Error or warning', 'None', 'None'),
+        ('Return of one strategy', '53.6%', '59.4%'),
+    ], (2.3, 1.3, 1.3), 0.8, 2.45, 0.4, size=13, accents={(1, 2): ORANGE, (4, 2): ORANGE})
+    for x, number, label, color in ((6.0, '93%', 'of the code\nran in the tests', TEAL),
+                                    (7.75, '1 in 4', 'engine changes\nwent unnoticed', ORANGE)):
+        card = add_box(s, f'{number}\n{label}', x, 2.45, 1.65, 2.0, size=13)
+        set_font(card.text_frame.paragraphs[0].runs[0].font, 30, color, True)
+    add_text(s, 'How strong were the tests?', 6.0, 2.1, 3.4, 0.3, 14, GREY, True)
+    bullets(s, [[('Our goal: ', None), ('a Rust matching engine, and evidence that it behaves the same', TEAL)]],
+            0.8, 4.8, 8.6, 0.4, size=16)
 
 
 def draw_architecture(s):
@@ -241,15 +247,25 @@ def draw_architecture(s):
 
 
 def draw_strategy(s):
-    add_table(s, [
-        ('Technique', 'Case from our project', 'Oracle behavior'),
-        ('Partition', 'Short order, SL/TP on the wrong side', 'ValueError'),
-        ('Partition', 'SL and TP both hit in one bar', 'SL fills first'),
-        ('Boundary', 'Stop price equals the bar high', 'Order triggers'),
-        ('Boundary', 'Cost equals free margin / one unit more', 'Fills / cancels with warning'),
-        ('Boundary', 'Relative size: 1.0 // 0.1', '9 units, not 10'),
-        ('Boundary', 'Equity is exactly 0', 'Bankrupt'),
-    ], (1.4, 4.2, 3.0), 0.8, 2.15, 0.4, size=14, accents={(5, 2): ORANGE})
+    """Slide 4: one row per technique, each with a case from the project."""
+    for y, name in ((2.1, 'Equivalence\npartitioning'), (3.1, 'Boundary\nvalues'), (4.1, 'Fuzzing')):
+        add_box(s, name, 0.8, y, 1.6, 0.85, TEAL, WHITE, 14, True)
+
+    # the four classes of the order size, in numeric order
+    for i, (text, fill) in enumerate((('size ≤ 0\nRejected', 'F2F2F2'), ('0 < size < 1\nFraction of funds', PALE),
+                                      ('1, 2, 3, …\nUnits', PALE), ('1.5, 2.5, …\nRejected', 'F2F2F2'))):
+        add_box(s, text, 2.6 + i * 1.72, 2.1, 1.64, 0.85, fill, size=13)
+    for x, w, text in ((2.6, 2.25, 'size = 1: one unit\nJust below 1: fraction'),
+                       (4.93, 2.5, 'Cost = free margin: fills\nOne more unit: canceled')):
+        add_box(s, text, x, 3.1, w, 0.85, size=13)
+    add_box(s, '1.0 // 0.1\n9 units, not 10', 7.51, 3.1, 1.89, 0.85, ORANGE, WHITE, 13, True)
+    steps = [add_box(s, text, 2.6 + i * 2.4, 4.1, 2.0, 0.85, size=13)
+             for i, text in enumerate(('Random orders,\ncancels, closes', 'Python engine\nand Rust engine',
+                                       'Compare every bar;\nreplay by number'))]
+    connect(s, steps[0], steps[1])
+    connect(s, steps[1], steps[2])
+    add_text(s, 'We rated 34 risks. High impact = wrong result without an error.',
+             0.8, 5.1, 8.6, 0.28, 13)
 
 
 def draw_reinforcement(s):
@@ -432,17 +448,21 @@ def draw_performance(s):
     }, 4.95, 2.0, 4.45, 3.35)
 
 
-def draw_limits(s):
-    low, high = PERF['memory_range']
+def draw_ai(s):
+    """Slide 8: how AI helped, where it was wrong, and how we noticed."""
+    for x, w, head, text in ((0.8, 2.3, 'Tools', 'Claude Code,\nChatGPT / Codex'),
+                             (3.25, 3.3, 'Used for', 'Code audit, code, tests,\ndocuments, reviews'),
+                             (6.7, 2.7, 'Helped most', 'One audit led to\n13 bug issues')):
+        add_text(s, head, x, 2.05, w, 0.28, 14, GREY, True, PP_ALIGN.CENTER)
+        add_box(s, text, x, 2.36, w, 0.65, size=14)
     add_table(s, [
-        ('Area', 'Limit today', 'Next step'),
-        ('Evidence', 'Finite cases, not a proof', 'Widen the generated inputs'),
-        ('Rust mutants', 'Last measured at 0a26035', 'Rerun on current master'),
-        ('Known difference', 'size=2.5 under python -O', 'Accepted and documented'),
-        ('Speed', 'Order proxies rebuilt on access', 'Keep proxies (8× in a test)'),
-        ('Memory', f'Peak increase {low:.1f}–{high:.1f}× Python', 'Profile the heap'),
-        ('Benchmarks', 'Build profile not recorded', 'Rerun as a release build'),
-    ], (1.75, 3.45, 3.4), 0.8, 2.15, 0.42, size=14, accents={(6, 1): ORANGE})
+        ('AI mistake', 'How we caught it'),
+        ('Wrong fill-price rule in our test strategy', 'Another agent ran the v0.6.6 engine'),
+        ('Expected values derived from the output', 'Mutation testing: the mutant survived'),
+        ('"All 231 cases match" in our progress report', 'A teammate checked the results: 223'),
+    ], (4.4, 4.2), 0.8, 3.2, 0.4, size=14, accents={(r, 1): TEAL for r in (1, 2, 3)})
+    bullets(s, [[('Our rule: ', None), ("trust test runs and sources, not the AI's own summary", ORANGE)]],
+            0.8, 4.98, 8.6, 0.35, size=16)
 
 
 def draw_conclusion(s):
@@ -457,23 +477,34 @@ def draw_conclusion(s):
 
 P, R, T = PERF['python'], PERF['rust'], PERF['total']
 COVER_SPEECH = [
-    '大家好，我們是第二組。這次期末專題，我們把 backtesting.py 的撮合引擎改用 Rust 重寫。'
-    '今天主要想講的不是它快了多少，而是我們怎麼確認重寫之後，行為沒有被改掉。',
+    '大家好，我們是第二組，選的是 Category 1，開源貢獻。我們的對象是 backtesting.py，'
+    '一個開源的 Python 回測框架，用歷史行情測試交易策略。',
+    '這次專題，我們補強它的測試，並把撮合引擎改用 Rust 重寫。今天主要想講的不是它快了多少，'
+    '而是我們怎麼確認重寫之後，行為沒有被改掉。',
 ]
 COVER_SOURCES = '課程專題 issue #51、roadmap issue #52。'
 SLIDES = [
     {
-        'title': 'Goal: Same Behavior First, Speed Second',
-        'draw': draw_goal,
+        'title': 'Problem: A Wrong Backtest Raises No Error',
+        'draw': draw_problem,
         'speech': [
-            '回測引擎最怕的不是當掉，而是算出一個看起來很合理、其實是錯的績效。所以這個專題的目標有先後順序：'
-            '第一是行為不變，第二才是加速。',
-            '那怎麼判斷行為對不對？我們用原版 0.6.6 的 Python 引擎當 test oracle。同一份行情、同一個策略、同一組設定，'
-            '兩個引擎各跑一次，再比對所有策略看得到的結果。',
-            '這裡有一個重要的決定：oracle 是原版實際的行為，不是我們覺得正確的行為。原版有十個看起來不太直覺的地方，'
-            '例如破產的時候只會平掉一半的交易，Rust 也要照樣重現，不能順手修掉。',
+            '回測引擎最怕的不是當掉，而是算出一個看起來很合理、其實是錯的績效。',
+            '我們做了一個小實驗。stop 買單是價格漲到指定價位才買進。原版判斷有沒有漲到，用的是大於等於，'
+            '我們把它改成大於，只差一個字元。'
+            '結果原版的 80 個測試全部通過，程式沒有任何錯誤訊息，可是同一個策略的報酬率從 53.6% 變成 59.4%。'
+            '變高不代表變好，是算錯了。',
+            '為什麼測試沒有發現？原版的 coverage 有 93%，看起來很高，但那只代表程式有跑過，不代表結果有檢查。'
+            '我們用 mutation testing 故意改壞撮合引擎，每四個改動就有一個沒被發現。',
+            '這就是我們的痛點：我們想用 Rust 重寫撮合引擎，但是現有的測試不一定能發現我們改壞了。'
+            '所以我們的順序是先補強測試，再確認重寫之後行為不變，最後才談速度。',
         ],
-        'sources': 'doc/test-strategy.md 1.2、1.3；doc/architecture.md 第 5 節；doc/differential-testing.md 第 4 節。',
+        'sources': '實驗：v0.6.6 的 backtesting.py 第 890 行，多單的 `high >= stop_price` 改成 `high > stop_price`，'
+                   '2026-12-19 執行 `python -m backtesting.test`，80 個測試全部通過。'
+                   '策略：空手時以前一根的最高價下 stop 買單，成交後下一根平倉；使用內附的 GOOG 資料、無手續費、'
+                   'finalize_trades=True，報酬率 53.61%（88 筆交易）變成 59.45%（86 筆）。改動後報酬較高只是剛好，不是改進。'
+                   'Coverage 93.02%（Linux，行加分支）：benchmarks/results/coverage-gaps-0.6.6.md。'
+                   'Mutation score 74.66%（501 / 671），沒被發現的 170 個占 25.3%，其中 43 個沒有測試執行到，'
+                   '有些改動不影響行為：benchmarks/results/mutation-0.6.6.md。',
     },
     {
         'title': 'Approach: Swap Only the Matching Engine',
@@ -493,20 +524,25 @@ SLIDES = [
                    '逐根迴圈移到 Rust、自訂手續費函式、zero-copy、結果 pickle 屬延後範圍。',
     },
     {
-        'title': 'Test Strategy: Partitions and Boundaries',
+        'title': 'Test Strategy: How We Chose Test Cases',
         'draw': draw_strategy,
         'speech': [
-            '測試案例怎麼選？我們先做風險評估，再用等價類別和邊界值挑案例。',
-            '等價類別的例子是空單。原本多單都有測，但空單的停損停利設錯邊，這個分支完全沒有執行過，所以我們補上。'
-            '另一個例子是同一根 K 棒同時碰到停損和停利，原版採悲觀假設，停損先成交。',
-            '邊界值最容易出錯，因為原版在這些地方通常只是一個比較運算子。例如停損價剛好等於最高價，要觸發；'
-            '成本剛好等於可用保證金，要成交，再多一單位就取消。',
-            '我們最喜歡的是橘色這一列。Python 的 1.0 整除 0.1 是 9，不是 10，因為 0.1 沒辦法用浮點數精確表示。'
-            '如果 Rust 寫成先除再取 floor，就會多買一單位。這種錯誤不會報錯，只會讓結果悄悄不一樣。',
+            '測試案例怎麼選？我們列出 34 個風險來排優先順序，只要結果算錯卻不會報錯，影響就評為高。挑案例則用三種技術。',
+            '第一是等價類別。以下單數量為例，小於等於 0 和不是整數的會被拒絕，0 到 1 之間代表資金比例，正整數代表單位數。'
+            '我們也把 coverage 沒跑到的分支對回類別，發現重要的缺口集中在空單，也就是先賣後買：一般先買後賣的多單有測，對應的空單卻沒有，所以補上。',
+            '第二是邊界值。數量剛好是 1 就是買一單位，比 1 小一點點就變成資金比例。'
+            '成本剛好等於可用保證金要成交，多一單位就取消。我們最喜歡的是橘色這一格：'
+            'Python 的 1.0 整除 0.1 是 9，不是 10，因為 0.1 沒辦法用浮點數精確表示。'
+            '如果 Rust 先除再取整數，就會多買一單位，而且不會報錯。',
+            '第三是 fuzzing，找我們沒想到的組合。我們用程式隨機產生 200 個策略，每次 CI 都用兩個引擎跑一遍，逐根比對。'
+            '每個策略都有編號，失敗了可以單獨重播。下一頁會講到的 20 和 20.0，就是這樣找到的。',
         ],
-        'sources': 'doc/test-strategy.md 第 2–4 節（R13、B1、B4、B8、B9、B10）；PR #54（空單）、#77/#97（邊界）、'
+        'sources': 'doc/test-strategy.md 第 2–4 節（34 個風險、B7、B8、B9）；PR #54、#55（空單）、#97（邊界）、'
                    '#91（test_margin_capacity_accepts_equality_and_rejects_one_unit_over、'
-                   'test_fractional_size_includes_fixed_fee_and_float_floor_division）。',
+                   'test_fractional_size_includes_fixed_fee_and_float_floor_division）；'
+                   'backtesting/test/test_native_random.py（預設 200 個隨機策略，使用 GOOG 資料的隨機區段，`--case` 可單獨重播）。'
+                   '另外有 cargo-fuzz 以獨立的簡化帳務模型檢查 Rust 引擎，每次 CI 跑 20 秒；'
+                   'Hypothesis 則產生行情與設定。',
     },
     {
         'title': 'Key Results: Testing & Acceptance',
@@ -575,19 +611,22 @@ SLIDES = [
                    '三者交易數與最終資金相同；保留 proxy 沒有跑過差分測試。',
     },
     {
-        'title': 'Limits and Future Work',
-        'draw': draw_limits,
+        'title': 'AI Disclosure: Trust Evidence, Not Summaries',
+        'draw': draw_ai,
         'speech': [
-            '最後說明限制。第一，我們驗證的是有限的案例，不是數學證明，只能說在列出的範圍內沒有找到不一致。'
-            '第二，Rust 的 mutation score 是舊版本的數字。之後我們已經針對漏掉的邊界補了案例，但還沒重跑。',
-            '效能方面，優先要做的是讓 order 物件不要一直重建，改完要重新跑一次差分驗收。'
-            f"記憶體也要注意，Rust 版的峰值增加量是 Python 的 {PERF['memory_range'][0]:.1f} 到 "
-            f"{PERF['memory_range'][1]:.1f} 倍，來源還需要用 heap profiler 確認。",
-            '下單最多的情況，我們在兩台機器上都得到大約 2 倍的加速，但第一台沒有記錄是不是 release 建置。',
+            '這次專題我們三個人都有使用 AI，工具是 Claude Code 和 ChatGPT、Codex，'
+            '用來檢查程式碼，也用來起草程式、測試、文件和 code review。',
+            '幫助最大的一次，是請 AI 把整個 code base 看過一遍，列出潛在的問題。'
+            '我們確認並整理之後，變成前面提到的 13 張 bug issue。',
+            '但是 AI 也會出錯。第一，有一種訂單，在開盤價直接跳過觸發價的時候，它把成交價寫錯，是另一個獨立的 agent 實際執行原版引擎才發現。'
+            '第二，它寫的測試，期望值是從程式的輸出反推的，所以程式改壞了，測試還是會過，mutation testing 才抓出來。'
+            '第三，我們的進度報告說 231 個案例全部一致，那也是 AI 寫的講稿，實際上是 223 個，後來組員對照驗收文件才發現。',
+            '所以我們的原則是：不接受 AI 對自己工作的描述，只相信實際執行的結果和原始資料。',
         ],
-        'sources': 'doc/issue-47-differential-validation.md「Historical evidence and limits」；'
-                   'doc/test-strategy.md 5.3、第 6 節；PR #91（補上的 B5 與保證金邊界案例）；'
-                   '效能 JSON 同上一頁；benchmarks/results/issue-50-analysis.md 2.2 與第 3 節（PR #109）。',
+        'sources': '工具與用途：issue #115 三位組員的回覆。程式檢查：#14–#22、#35–#38。'
+                   '三個錯誤：PR #72（成交價規則；組員 review 時又補正一次，PR #97 以 test_b17_stop_limit_after_a_gap 固定）、'
+                   'PR #56（test_position_close_portion）、PR #110 與 #112（231 與 223）。'
+                   '細節見期末報告 F 章。',
     },
     CHALLENGES,
     {
@@ -641,6 +680,8 @@ def main():
 
     cover = prs.slides.add_slide(layouts['TITLE'])
     add_cover(cover)
+    add_text(cover, 'Category 1: Open Source Contribution\ngithub.com/ryanovovo/ST-final-project',
+             0.9, 4.05, 8.4, 0.6, 14)
     add_notes(cover, COVER_SPEECH, COVER_SOURCES)
     for spec in SLIDES:
         slide = prs.slides.add_slide(layouts['TITLE_ONLY'])
