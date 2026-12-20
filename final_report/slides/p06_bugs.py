@@ -2,12 +2,12 @@
 from build_final import INK, ORANGE, PALE, TEAL, WHITE, add_box, add_table, bullets, connect
 
 TITLE = 'Open Source Contribution: 13 Bugs Found'
-UPSTREAM_CHECKED = '2026-12-18'
+UPSTREAM_CHECKED = '2026-12-20'
 SPEECH = [
     '除了 Rust 引擎，我們檢視原版程式的時候，也找到 13 個 bug。它們都在撮合引擎之外，'
     '兩個引擎共用同一份程式，所以修正不會影響 oracle。',
     '我們修了其中 3 個。第一個是 index 不是日期的時候，在 pandas 3 上會崩潰；第二個是有交易、但沒有回撤的時候，畫圖會崩潰。'
-    '這兩個已經送 pull request 給原作者，到 12 月 18 日都還是 open，沒有收到維護者的回應，所以我們只能說已經送出，不能說被接受。',
+    '這兩個已經送 pull request 給原作者，到 12 月 20 日都還是 open，沒有收到維護者的回應，所以我們只能說已經送出，不能說被接受。',
     '第三個最容易誤導人：resample_apply 把小時資料換成週線的時候，會提前看到還沒發生的收盤價，讓績效看起來比較好。'
     '這個在我們的 repo 修好了，還沒有送到上游。',
     '剩下 10 個刻意不修，讓程式維持原版 0.6.6 的行為，但是寫了 27 個 expected failure 的重現測試。'
