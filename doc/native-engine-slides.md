@@ -1,6 +1,6 @@
 # 原生引擎簡報：投影片內容與講稿
 
-整理日期：2026-12-10（Asia/Taipei）。這是 @fakraze 提供給 [#43](https://github.com/ryanovovo/ST-final-project/issues/43)／[#51](https://github.com/ryanovovo/ST-final-project/issues/51) 的原生引擎段落，建議約 7–9 分鐘。每頁的「畫面」可直接轉為投影片，「講稿」供口頭說明。完整來源與歷史數字見[原生引擎報告材料](native-engine-evidence.md)；全組差分結果、效能評估及最終簡報另由負責人彙整。
+整理日期：2026-12-10；2026-12-18 更新 #47 與 #50 狀態（Asia/Taipei）。這是 @fakraze 提供給 [#43](https://github.com/ryanovovo/ST-final-project/issues/43)／[#51](https://github.com/ryanovovo/ST-final-project/issues/51) 的原生引擎段落，建議約 7–9 分鐘。每頁的「畫面」可直接轉為投影片，「講稿」供口頭說明。完整來源與歷史數字見[原生引擎報告材料](native-engine-evidence.md)；全組差分結果見[驗收文件](issue-47-differential-validation.md)，效能評估見 [#50 分析](../benchmarks/results/issue-50-analysis.md)，最終簡報另由負責人彙整。
 
 ## 1. 目標：證明 broker 移植沒有改變行為（約 45 秒）
 
@@ -25,7 +25,7 @@
 
 **講稿**：來源是 Python 提交 `7409ee5` 的指定機器量測。exclusive/self time 避免遞迴撮合被重複計算；未插樁時間與 profiler 時間分開。Broker 在 bracket workload 的占比較高，因此適合優先移植。最右欄是假設其餘成本固定的 Amdahl 上限，不能拿來宣稱 Rust 已達這個加速倍率。
 
-**來源**：[#12 分析與重現方式](../benchmarks/results/issue-12-analysis.md)。雙引擎的三種資料量、時間與 RSS 比較由 [#50](https://github.com/ryanovovo/ST-final-project/issues/50) 提供。
+**來源**：[#12 分析與重現方式](../benchmarks/results/issue-12-analysis.md)。雙引擎的三種資料量、時間與 RSS 比較見 [#50 分析](../benchmarks/results/issue-50-analysis.md)。
 
 ## 3. 介面保留，broker 分三批移植（約 60 秒）
 
@@ -99,19 +99,21 @@ Python Backtest.run：每根 bar 先 broker.next()，再 strategy.next()
 **畫面**
 
 - 已交付：broker 三批實作、原生固定對照、純 Rust／fuzz、可重現隨機測試與型別修正。
-- #47 仍需記錄每批範圍、passed／mismatch／unsupported、#23 例外映射、已知差異與修正表；全部通過後由 owner 設 required check。
-- #50 提供正式效能比較；#43／#51 由全組 review 後定稿。
+- #47 驗收完成（#108 → `997716d`）：231 列 = 223 一致 + 1 已知差異（`python -O`）+ 6 明確不支援 + 1 框架靈敏度；0 不一致或失敗。
+- `differential` 已於 12/15 設為 required check；#45、#46、#47、#88 已由 owner 關閉。
+- #50 的量測與分析完成（PR #109，已合併為 `2d274f1`）：總時間快 1.44–2.36 倍；`bracket_orders` 的成本移到重建 order proxy。
+- 未完成：#43／#51 由全組 review 後定稿。
 
-**講稿**：已合併且 CI 成功是交付事實，不能直接推出承諾範圍已全部等價。#47 的正式分批驗收與 #50 的加速倍率，應在報告中引用各自最後核准的結果。今天的原生引擎段落只涵蓋已記錄的來源與證據。
+**講稿**：承諾範圍的正式驗收已經完成，231 列中 223 列一致，其餘 8 列各有明確分類，沒有非預期的不一致。這是有限案例的證據，不是對所有輸入的證明，也不能說成 231 項全部一致。之後每個 PR 都必須通過差分測試才能合併。加速倍率引用 #50 的分析，今天的原生引擎段落只涵蓋已記錄的來源與證據。
 
-**來源**：[#47 驗收交接](https://github.com/ryanovovo/ST-final-project/issues/47#issuecomment-7509222560)、[#52 截止日與分工](https://github.com/ryanovovo/ST-final-project/issues/52)。
+**來源**：[#47 驗收矩陣與結果](issue-47-differential-validation.md)、[#108](https://github.com/ryanovovo/ST-final-project/pull/108)、[#47 歷史交接](https://github.com/ryanovovo/ST-final-project/issues/47#issuecomment-7509222560)、[#52 截止日與分工](https://github.com/ryanovovo/ST-final-project/issues/52)。
 
 ## 彙整檢查清單
 
 | 交付 | 負責與期限 | 需要補入全組報告的內容 |
 |---|---|---|
-| #47 正式差分驗收 | @yangerder，12/13；required-check 由 @ryanovovo 設定 | 分批結果、unsupported／已知差異、#23 例外及修正表、最後整合來源與 CI |
-| #50 最終效能 | @yangerder，12/20 | 1萬／10萬／100萬 bars 的時間、RSS、倍率與同機重現條件 |
+| #47 正式差分驗收 | **已完成**：@yangerder 12/14 核准，12/15 合併為 `997716d`，@ryanovovo 同日設定 required check | 引用[驗收文件](issue-47-differential-validation.md)的分批結果、unsupported／已知差異、#23 例外及修正表 |
+| #50 最終效能 | **已完成**（PR #109，合併為 `2d274f1`）：@yangerder，跨語言成本由 @fakraze 補上 | 1萬／10萬／100萬 bars 的時間、RSS、倍率與同機重現條件 |
 | #43／#51 定稿 | 全組 review、@ryanovovo 彙整，12/20 | 測試補強與 mutation 結果、原版 bug／上游 PR、完整簡報與報告、全員 review |
 
 本材料保留各次歷史量測口徑；沒有代替上述 issue 核取完成條件。
