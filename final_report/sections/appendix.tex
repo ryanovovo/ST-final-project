@@ -1,6 +1,4 @@
 \clearpage
-% \appendix restarts the letters at A, which would repeat chapters A-D.
-\renewcommand{\thesection}{Appendix~\arabic{section}}
 
 \section{Work Distribution}
 
@@ -27,7 +25,8 @@ merged pull requests (up to \pr{119}). Every member also reviewed pull requests 
   random strategy tests (\issue{103});
   benchmark tool and end-to-end results (\issue{2}, \issue{105});
   Test Strategy Document (\issue{72}, \issue{106});
-  progress report (\issue{110}); report template (\issue{119}) \\
+  progress report (\issue{110}); report template (\issue{119});
+  project planning: roadmap and issue breakdown (issue \issue{52}) \\
 \addlinespace
 曾紹幃\newline @fakraze & Native engine development &
   Native engine scope (Section~6 of \pr{13}), profiling (\issue{60}) and exception baseline
@@ -132,13 +131,13 @@ submitting orders is counted in the strategy phase. The ratio of 21.5 for one mi
 We found 13 defects by reviewing the source code. All of them are outside the matching engine, in
 Python code that both engines share, so they do not cause differences between the engines. We fixed
 three. The other ten stay unfixed to keep the oracle close to version 0.6.6, and 27 tests marked
-\texttt{expectedFailure} describe the correct behaviour (\pr{69}, \pr{82}). If someone fixes one of
+\texttt{expectedFailure} describe the correct behavior (\pr{69}, \pr{82}). If someone fixes one of
 these defects, its tests report an unexpected success.
 
 For issue \issue{19}, the repeated shared memory copies are described in the issue but have no
 test. We submitted the fixes for \issue{22} and \issue{21} upstream as
 \href{https://github.com/kernc/backtesting.py/pull/1446}{kernc/backtesting.py\#1446} and
-\href{https://github.com/kernc/backtesting.py/pull/1447}{\#1447}. On 18 December 2026 both were
+\href{https://github.com/kernc/backtesting.py/pull/1447}{\#1447}. On 21 December 2026 both were
 still open, without a response from the maintainers.
 
 \begin{table}[!htbp]

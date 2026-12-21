@@ -39,7 +39,7 @@ AddressSanitizer executed 124,262 inputs in 61 seconds and found no crash, memor
 violated check. Four fixed inputs are replayed as ordinary Rust tests, and they do detect
 deliberate faults such as closing the newest trade first. CI also fuzzes for 20 seconds, without a
 sanitizer. The target does not generate limit, stop or SL/TP orders. Those are covered by
-the cross-engine tests in Section~E.4.
+the cross-engine tests in Section~\ref{sec:differential-testing}.
 
 \textbf{Inconsistencies found.} Table~\ref{tab:inconsistencies} lists the differences between the
 two engines that review and testing found, and what we did about them.

@@ -15,7 +15,7 @@ keeps many orders open. We moved this engine to Rust and used the original Pytho
 
 \subsection{Why Better Testing Is Needed}
 
-The main risk of a rewrite in another language is a small change in behaviour. A wrong trigger
+The main risk of a rewrite in another language is a small change in behavior. A wrong trigger
 order or a rounding difference does not usually raise an error. It produces an equity curve that
 looks plausible and is wrong, and a user may then trade on it. The existing tests could not rule
 this out:
@@ -35,15 +35,15 @@ The main question of this project is therefore not how fast a Rust engine can be
 tested:
 
 \begin{enumerate}
-  \item Is the oracle tested well enough to pin down the existing behaviour?
+  \item Is the oracle tested well enough to pin down the existing behavior?
   \item Do the two engines agree within the supported scope?
   \item Would our tests fail if the Rust engine were wrong?
 \end{enumerate}
 
 The oracle is what version 0.6.6 \emph{actually does}, not what its documentation says or what we
-think is correct. Our architecture review recorded ten unintuitive behaviours. For example, when an
+think is correct. Our architecture review recorded ten unintuitive behaviors. For example, when an
 account goes bankrupt, the engine closes only every other open trade. The Rust engine must
-reproduce these behaviours: if we fixed them during the rewrite, we could no longer tell an
+reproduce these behaviors: if we fixed them during the rewrite, we could no longer tell an
 improvement from a mistake.
 
 \subsection{Architecture and Refactoring Scope}
@@ -93,4 +93,4 @@ Our proposal also planned to move the bar loop to Rust. We kept it in Python for
 difference can be traced to the matching engine. Second, the strategy is Python code and must see
 the state after every bar, so each bar would still need a call between the two languages. Third, we
 preferred to verify a smaller scope completely in the time available. This choice has a performance
-cost, which Section~E.5 measures.
+cost, which Section~\ref{sec:performance} measures.
