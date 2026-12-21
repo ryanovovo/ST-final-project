@@ -1,9 +1,13 @@
-"""Build final.pptx (cover + eleven slides) and 演講稿.md from ../ppt/template.pptx.
+"""Build final.pptx and 演講稿.md from ../ppt/template.pptx and the pages in slides/.
+
+Each slides/pNN_*.py is one page and defines TITLE, SPEECH, SOURCES and draw(slide).
+This file holds the helpers and figures that the pages share.
 
 Run through make.sh (needs python-pptx). Performance and Rust mutation figures
 are computed from the JSON files in benchmarks/results/. The other figures are
-transcribed; each slide's `sources` names the document they come from.
+transcribed; each page's SOURCES names the document they come from.
 """
+import importlib
 import json
 import re
 import sys
@@ -19,12 +23,11 @@ from pptx.util import Inches, Pt
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'ppt'))
 from build_deck import (  # noqa: E402  (the progress deck's helpers)
-    COVER, GREY, INK, ORANGE, TEAL, add_bullets, add_chart, add_cover, set_font)
+    GREY, INK, ORANGE, TEAL, add_bullets, add_chart, set_font)
 
 RESULTS = HERE.parent / 'benchmarks' / 'results'
 WHITE, PALE, RULE, MID = 'FFFFFF', 'E8F4F2', 'D9D9D9', 'A6A6A6'
 UNITS_PER_SECOND = 4.5  # same speaking rate as the progress script
-UPSTREAM_CHECKED = '2026-12-17'
 
 # doc/issue-47-differential-validation.md, "Acceptance inventory totals"; identical to
 # acceptance.json of master CI run 49472757114 (997716d, clean tree).
@@ -207,48 +210,7 @@ def chart(slide, spec, x, y, w, h, maximum=None, unit=None, legend=True, axis=Tr
         c.value_axis.visible = False
 
 
-# --- slides ----------------------------------------------------------------
-
-def draw_goal(s):
-    data = add_box(s, 'Same data,\nstrategy, settings', 0.8, 2.75, 2.0, 0.9)
-    oracle = add_box(s, 'Python engine v0.6.6\n(oracle)', 3.55, 2.25, 2.5, 0.8, TEAL, WHITE, bold=True)
-    rust = add_box(s, 'Rust engine\n(under test)', 3.55, 3.35, 2.5, 0.8, ORANGE, WHITE, bold=True)
-    compare = add_box(s, 'Compare every\nobservable result', 6.8, 2.75, 2.4, 0.9)
-    for a, b in ((data, oracle), (data, rust), (oracle, compare), (rust, compare)):
-        connect(s, a, b)
-    bullets(s, [
-        [('First: ', None), ('the refactor changes no behavior', TEAL)],
-        [('Second: ', None), ('it runs faster', TEAL)],
-    ], 0.8, 4.45, 8.4, 0.9, gap=8)
-
-
-def draw_architecture(s):
-    add_text(s, 'Stays in Python', 0.8, 2.1, 2.9, 0.3, 14, GREY, True, PP_ALIGN.CENTER)
-    add_text(s, 'Moved to Rust', 6.3, 2.1, 2.9, 0.3, 14, GREY, True, PP_ALIGN.CENTER)
-    left = [add_box(s, text, 0.8, 2.45 + i * 0.68, 2.9, 0.56)
-            for i, text in enumerate(('Strategy and indicators', 'Bar-by-bar loop', 'Statistics'))]
-    proxy = add_box(s, 'PyO3 proxies\nOrder, Trade,\nPosition', 4.2, 2.45, 1.6, 1.92, 'F2F2F2')
-    right = [add_box(s, text, 6.3, 2.45 + i * 0.68, 2.9, 0.56, ORANGE, WHITE, bold=True)
-             for i, text in enumerate(('Order matching', 'Positions', 'Cash, margin, fees'))]
-    connect(s, left[1], proxy, both=True)
-    connect(s, proxy, right[1], both=True)
-    bullets(s, [
-        [('Strategies run unchanged: ', None), ("engine='rust'", TEAL)],
-        [('Out of scope: ', None), ('native loop, callable fees, zero-copy', ORANGE)],
-    ], 0.8, 4.6, 8.4, 0.8, size=16, gap=6)
-
-
-def draw_strategy(s):
-    add_table(s, [
-        ('Technique', 'Case from our project', 'Oracle behavior'),
-        ('Partition', 'Short order, SL/TP on the wrong side', 'ValueError'),
-        ('Partition', 'SL and TP both hit in one bar', 'SL fills first'),
-        ('Boundary', 'Stop price equals the bar high', 'Order triggers'),
-        ('Boundary', 'Cost equals free margin / one unit more', 'Fills / cancels with warning'),
-        ('Boundary', 'Relative size: 1.0 // 0.1', '9 units, not 10'),
-        ('Boundary', 'Equity is exactly 0', 'Bankrupt'),
-    ], (1.4, 4.2, 3.0), 0.8, 2.15, 0.4, size=14, accents={(5, 2): ORANGE})
-
+# --- pages from the 12-slide draft, no longer in the deck --------------------
 
 def draw_reinforcement(s):
     add_table(s, [
@@ -268,6 +230,7 @@ def draw_reinforcement(s):
         'series': [('Score', PYTHON_MUTANTS, TEAL)],
         'number_format': '0', 'label_format': '0.00',
     }, 4.95, 2.0, 4.45, 3.35, 110, 25, legend=False, axis=False)
+
 
 
 def draw_differential(s):
@@ -314,266 +277,6 @@ def draw_inconsistency(s):
     ], 0.8, 4.15, 8.4, 1.2, size=16, gap=6)
 
 
-def draw_bugs(s):
-    add_table(s, [
-        ('Bug in the Python code', 'In our repo', 'Upstream PR'),
-        ('Non-datetime index crashes on pandas 3', 'Fixed (#57)', '#1447, open'),
-        ('Plot crashes when there is no drawdown', 'Fixed (#71)', '#1446, open'),
-        ('resample_apply leaks future prices', 'Fixed (#83)', 'Not sent yet'),
-        ('10 others', 'Reproduced, not fixed', '–'),
-    ], (4.5, 2.3, 1.8), 0.8, 2.15, 0.42, size=14,
-        accents={(1, 2): TEAL, (2, 2): TEAL, (3, 2): ORANGE})
-    bullets(s, [
-        [('13 bugs, ', TEAL), ('all outside the ported broker', None)],
-        [('The oracle stays ', None), ('v0.6.6', TEAL)],
-    ], 0.8, 4.5, 8.4, 0.85, size=16, gap=6)
-
-
-def draw_performance(s):
-    label = {'noop': 'No orders', 'sma_cross': 'SMA cross', 'bracket_orders': 'Bracket orders'}
-    rows = [('1M bars', 'Python', 'Rust', 'Speedup')]
-    for name, t in PERF['total'].items():
-        rows.append((label[name], f"{t['python']:.1f} s", f"{t['rust']:.1f} s",
-                     f"{t['python'] / t['rust']:.1f}×"))
-    add_table(s, rows, (1.45, 0.85, 0.8, 0.95), 0.8, 2.15, 0.36, size=12, numeric_from=1,
-              accents={(r, 3): TEAL for r in (1, 2, 3)})
-    p, r = PERF['python'], PERF['rust']
-    add_text(s, 'Bracket orders', 0.8, 3.8, 4.0, 0.3, 14, INK, True)
-    bullets(s, [
-        [('Engine phase: ', None), (f"{PERF['engine_x']:.1f}× faster", TEAL)],
-        [('Strategy phase: ', None), (f"{p['strategy_s']:.1f} → {r['strategy_s']:.1f} s", ORANGE)],
-        [('Mostly ', None), ('rebuilt order proxies', ORANGE)],
-    ], 0.8, 4.15, 4.1, 1.2, size=16, gap=6)
-    total = PERF['total']['bracket_orders']
-    chart(s, {
-        'kind': 'bar_stacked', 'title': 'Bracket Orders, 1M Bars (s)',
-        # bar charts draw the first category at the bottom
-        'categories': [f"Rust  {total['rust']:.0f} s", f"Python  {total['python']:.0f} s"],
-        'series': [(name, [round(r[k], 1), round(p[k], 1)], color) for name, k, color in (
-            ('Engine', 'engine_s', TEAL), ('Strategy', 'strategy_s', ORANGE), ('Statistics', 'stats_s', MID))],
-        'number_format': '0', 'label_format': '[<5]"";0',
-    }, 4.95, 2.0, 4.45, 3.35)
-
-
-def draw_limits(s):
-    low, high = PERF['memory_range']
-    add_table(s, [
-        ('Area', 'Limit today', 'Next step'),
-        ('Evidence', 'Finite cases, not a proof', 'Widen the generated inputs'),
-        ('Rust mutants', 'Last measured at 0a26035', 'Rerun on current master'),
-        ('Known difference', 'size=2.5 under python -O', 'Accepted and documented'),
-        ('Speed', 'Order proxies rebuilt on access', 'Keep proxies (8× in a test)'),
-        ('Memory', f'Peak increase {low:.1f}–{high:.1f}× Python', 'Profile the heap'),
-        ('Benchmarks', 'Build profile not recorded', 'Rerun as a release build'),
-    ], (1.75, 3.45, 3.4), 0.8, 2.15, 0.42, size=14, accents={(6, 1): ORANGE})
-
-
-def draw_conclusion(s):
-    bullets(s, [
-        [(f'{TOTAL[1]} cases matched, 0 unexplained mismatches', TEAL)],
-        [('1 accepted difference, 6 unsupported cases ', None), ('rejected', TEAL)],
-        [('Different tests found ', None), ('different gaps', TEAL)],
-        [(f"About {PERF['e2e_x']:.0f}× faster ", TEAL), ('on the order-heavy workload', None)],
-        [('Next bottleneck: ', None), ('the Python–Rust boundary', ORANGE)],
-    ], 0.8, 2.3, 8.4, 3.0)
-
-
-P, R, T = PERF['python'], PERF['rust'], PERF['total']
-COVER_SPEECH = [
-    '大家好，我們是第二組。這次期末專題，我們把 backtesting.py 的撮合引擎改用 Rust 重寫。'
-    '今天主要想講的不是它快了多少，而是我們怎麼確認重寫之後，行為沒有被改掉。',
-]
-COVER_SOURCES = '課程專題 issue #51、roadmap issue #52。'
-SLIDES = [
-    {
-        'title': 'Goal: Same Behavior First, Speed Second',
-        'draw': draw_goal,
-        'speech': [
-            '回測引擎最怕的不是當掉，而是算出一個看起來很合理、其實是錯的績效。所以這個專題的目標有先後順序：'
-            '第一是行為不變，第二才是加速。',
-            '那怎麼判斷行為對不對？我們用原版 0.6.6 的 Python 引擎當 test oracle。同一份行情、同一個策略、同一組設定，'
-            '兩個引擎各跑一次，再比對所有策略看得到的結果。',
-            '這裡有一個重要的決定：oracle 是原版實際的行為，不是我們覺得正確的行為。原版有十個看起來不太直覺的地方，'
-            '例如破產的時候只會平掉一半的交易，Rust 也要照樣重現，不能順手修掉。',
-        ],
-        'sources': 'doc/test-strategy.md 1.2、1.3；doc/architecture.md 第 5 節；doc/differential-testing.md 第 4 節。',
-    },
-    {
-        'title': 'Only the Broker Moves to Rust',
-        'draw': draw_architecture,
-        'speech': [
-            '先看架構。我們沒有整個重寫，只搬了 broker，也就是訂單撮合、部位，還有現金、保證金、手續費的計算，因為下單多的時候，這裡最花時間。'
-            '策略、指標、逐根 K 棒的迴圈和績效統計都留在 Python。',
-            '中間用 PyO3 接起來。策略拿到的 Order、Trade、Position 還是 Python 物件，只是去問 Rust 現在的狀態。'
-            '所以使用者的策略不用改，只要把 engine 設成 rust。',
-            '實作分三批：先做市價單和基本帳務，再做限價、停損和停利，最後是保證金、部分平倉和破產。每一批都可以獨立驗證。'
-            '把迴圈搬進 Rust、自訂手續費函式、zero-copy 這次不做。',
-        ],
-        'sources': 'doc/architecture.md 第 6 節；rust/README.md；PR #64、#74、#91（三批實作）；'
-                   'benchmarks/results/issue-12-analysis.md（選 broker 的 profiling 依據）。'
-                   '結果 pickle 也屬延後範圍。',
-    },
-    {
-        'title': 'Test Strategy: Partitions and Boundaries',
-        'draw': draw_strategy,
-        'speech': [
-            '測試案例怎麼選？我們先做風險評估，再用等價類別和邊界值挑案例。',
-            '等價類別的例子是空單。原本多單都有測，但空單的停損停利設錯邊，這個分支完全沒有執行過，所以我們補上。'
-            '另一個例子是同一根 K 棒同時碰到停損和停利，原版採悲觀假設，停損先成交。',
-            '邊界值最容易出錯，因為原版在這些地方通常只是一個比較運算子。例如停損價剛好等於最高價，要觸發；'
-            '成本剛好等於可用保證金，要成交，再多一單位就取消。',
-            '我們最喜歡的是橘色這一列。Python 的 1.0 整除 0.1 是 9，不是 10，因為 0.1 沒辦法用浮點數精確表示。'
-            '如果 Rust 寫成先除再取 floor，就會多買一單位。這種錯誤不會報錯，只會讓結果悄悄不一樣。',
-        ],
-        'sources': 'doc/test-strategy.md 第 2–4 節（R13、B1、B4、B8、B9、B10）；PR #54（空單）、#77/#97（邊界）、'
-                   '#91（test_margin_capacity_accepts_equality_and_rejects_one_unit_over、'
-                   'test_fractional_size_includes_fixed_fee_and_float_floor_division）。',
-    },
-    {
-        'title': 'Covered Does Not Mean Checked',
-        'draw': draw_reinforcement,
-        'speech': [
-            '要拿 Python 引擎當基準，得先確認它自己的測試夠強。原版有 80 個測試，現在是 173 個，'
-            '其中 27 個是已知 bug 的重現測試。覆蓋率從 93.06% 到 95.78%，不過兩次量測的平台和程式碼範圍不完全一樣，只能當參考。',
-            '更有意思的是 mutation testing。撮合的主函式原本只有一個分支沒被執行到，可是 mutation score 只有 77.9%。'
-            '也就是說，程式有跑到，但改壞了不一定有測試會發現。',
-            '右邊是分數的變化。到第 5 週，測試多了很多，分數卻只從 74.66% 到 77.35%，'
-            '因為新增的測試大多在記錄例外和已知的 bug。後來我們針對沒測到的等價類別和邊界，例如價格剛好相等，'
-            '寫了 29 個測試，分數才升到 90.01%。所以重點不是測試有幾個，而是有沒有測在容易出錯的地方。',
-        ],
-        'sources': 'benchmarks/results/coverage-0.6.6.md（93.06%，macOS）、master 997716d 的 CI run 49472757114'
-                   '（95.78%，Linux，含 test_native；173 個測試、27 個 expected failures）；'
-                   'benchmarks/results/mutation-0.6.6.md（501、518、519 / 671；_process_orders 77.9%）；'
-                   '90.01%（604/671，範圍相同）只記在 PR #97 說明與合併 commit 0c6c7d1，沒有提交結果檔；'
-                   '這是作者的量測，PR #97 的 reviewer 說明沒有重跑完整的 campaign，定稿前應補結果檔或重跑。'
-                   '剩下的 24 個存活 mutant 依作者分類為 15 個等價、9 個內部檢查；另有 43 個沒有測試涵蓋，都在 __repr__。',
-    },
-    {
-        'title': 'Differential Testing: One Input, Two Engines',
-        'draw': draw_differential,
-        'speech': [
-            '接下來是核心，差分測試。輸入有兩種：Hypothesis 產生行情和策略，另外加上固定案例，去補隨機很難剛好抽到的邊界。',
-            '我們不只比最後的績效。在每一根 K 棒、策略動作之前，會記錄現金、equity、保證金、待處理訂單和部位。'
-            '訂單、成交的 bar 和單位數必須完全一致，金額類的浮點數才允許十的負九次方的相對誤差。'
-            '如果 Rust 不支援某個功能，一定要丟出指定的例外，不能默默算出別的結果。',
-            '那這套測試本身抓不抓得到錯？我們故意改壞 Rust 程式，一次改一個地方。只跑不下單的比對，只抓到 '
-            f'{MUTANTS[0]}%；加入會下單的策略，到 {MUTANTS[1]}%；再加上固定案例，到 {MUTANTS[2]}%。'
-            '這是在 0a26035 這個版本量的，之後的程式還沒有重跑。',
-        ],
-        'sources': 'doc/differential-testing.md 第 2、5、6 節（價格容忍值更嚴：相對 1e-12、絕對 1e-9；金額另有絕對 1e-6）；'
-                   'doc/issue-47-differential-validation.md；benchmarks/results/cargo-mutants-0a26035.md 與兩份 JSON'
-                   '（20、481、557 / 583 個可編譯的 mutant；第二、三欄用 PR #86 head 9afc825 的差分測試）。',
-    },
-    {
-        'title': 'Acceptance: No Unexplained Mismatch',
-        'draw': draw_acceptance,
-        'speech': [
-            f'這是正式驗收的結果。驗收清單一共有 {TOTAL[0]} 列，每一列都有固定的編號，可以單獨重跑。',
-            f'其中 {TOTAL[1]} 列兩個引擎一致。1 列是已知差異：用 python -O 執行會關掉 assert，這時候下 2.5 個單位，'
-            'Python 會成交 2 單位，Rust 則會丟 ValueError。我們討論後接受這個差異，並且記錄下來。',
-            '6 列是明確不支援的功能，Rust 都有正確拒絕。最後 1 列是檢查框架本身：我們故意把 Python 引擎的成交單位改成兩倍，'
-            '確認比對真的會失敗。',
-            f'所以正確的說法是 {TOTAL[1]} 列一致、沒有未解釋的不一致，而不是 {TOTAL[0]} 列全部一致。'
-            '這份清單在每個 pull request 的 CI 都會跑，而且是合併前的必要檢查。',
-        ],
-        'sources': 'doc/issue-47-differential-validation.md「Acceptance inventory totals」；'
-                   'master 997716d 的 CI run 49472757114，differential job 的 acceptance.json（tracked_dirty=false）；'
-                   'issue #47 於 2026-12-15 結案，differential 已是 required check。'
-                   '固定案例的 subtests 與 Hypothesis examples 另計，不加進 231。',
-    },
-    {
-        'title': 'A Real Inconsistency: 20 vs 20.0',
-        'draw': draw_inconsistency,
-        'speech': [
-            '這套方法有沒有真的抓到東西？有，這是一個實際的例子。',
-            '策略先放空 36 單位，帶一張停損單；接著買 16 單位，把空單沖銷到剩 20。這時候去讀停損單的 size，'
-            'Python 回傳整數 20，Rust 回傳浮點數 20.0。',
-            '數值相等，交易和績效也完全一樣，所以只比最終結果永遠看不到。'
-            '但策略讀得到這個型別，對使用者來說介面就是不同。我們是在隨機比對加上逐根的型別檢查之後才發現的，'
-            '大約兩成的隨機案例會碰到。',
-            '修正之後，我們重跑 3,000 組隨機策略，沒有不一致。我們也反過來把修正拿掉，測試確實會失敗，'
-            '代表它以後能擋住同樣的問題。',
-        ],
-        'sources': 'PR #91 留言 7509949408（case 294，300 組約 20% 會遇到）；PR #104（合併為 8542057；'
-                   '3,000 組為本機執行，CI 預設 200 組）；'
-                   'test_contingent_order_size_types_follow_resizing_but_not_replacement。',
-    },
-    {
-        'title': 'Side Product: Bugs in the Original Code',
-        'draw': draw_bugs,
-        'speech': [
-            '檢視原版程式的時候，我們也找到 13 個 bug。它們都在這次搬移的 broker 之外，'
-            '兩個引擎共用同一份程式，所以修正不會影響 oracle。',
-            '我們修了其中 3 個。前兩個都是升級到 pandas 3 之後才出現的崩潰：一個是 index 不是日期，一個是有交易但沒有回撤時畫圖。這兩個已經送 pull request 給原作者，目前都還開著，沒有被 review。'
-            '第三個比較嚴重：resample_apply 在小時資料換成週線的時候，會提前看到還沒發生的收盤價，讓績效看起來比較好。'
-            '這個我們修好了，但還沒送到上游。',
-            '剩下 10 個沒有修，而是寫成 expected failure 的重現測試。這樣以後有人修好，測試會主動提醒我們。',
-        ],
-        'sources': f'issue #14–#22、#35–#38；PR #57、#71、#83；重現測試 PR #69、#82。'
-                   f'kernc/backtesting.py PR #1446、#1447 於 {UPSTREAM_CHECKED} 以 gh 查詢：open、未合併、沒有留言或 review。'
-                   '同一個 index 崩潰另有他人的 open PR #1410、#1435。#15 的上游 PR 由 #87 追蹤。報告前請再查一次狀態。',
-    },
-    {
-        'title': 'Performance: The Cost Moved',
-        'draw': draw_performance,
-        'speech': [
-            '再來是效能。一百萬根 K 棒，三種工作負載的總時間都變快，'
-            f"大約是 {min(t['python'] / t['rust'] for t in T.values()):.1f} 到 "
-            f"{max(t['python'] / t['rust'] for t in T.values()):.1f} 倍。",
-            f"最值得看的是右邊下單最多的情況。引擎這一段從 {P['engine_s']:.0f} 秒降到 {R['engine_s']:.1f} 秒，"
-            f"大約 {PERF['engine_x']:.1f} 倍。可是策略這一段從 {P['strategy_s']:.1f} 秒變成 {R['strategy_s']:.1f} 秒，"
-            f"所以總時間只快了大約 {PERF['e2e_x']:.0f} 倍。成本沒有消失，是從引擎搬到了策略。",
-            '原因是什麼？多出來的時間大約八成花在讀取訂單清單，因為每讀一次，Python 端的 order 物件都要重新建立。'
-            '快取用的是弱參考，清單一丟掉，物件就被回收，下次又要重來。'
-            '我們在另一台機器上做了實驗：讓這些物件不被回收，多出來的策略時間少了 88%，'
-            '總時間從快 2 倍變成快 8 倍。這只是實驗，引擎還沒有這樣改。'
-            '所以下一步要改的不是撮合，而是兩個語言之間的介面。',
-        ],
-        'sources': 'benchmarks/results/python-0.6.6-59-g5fed0c5-*.json、rust-0.6.6-59-g5fed0c5-*.json（PR #105；'
-                   '同一台機器，總時間為 5 次未插樁執行的中位數，分段來自另外 1 次插樁執行，所以分段加總與總時間略有出入）。'
-                   f"九組總時間倍率 {PERF['speed_range'][0]:.2f}–{PERF['speed_range'][1]:.2f}×，"
-                   f"bracket 一百萬根：引擎段 {PERF['engine_x']:.1f}×、策略段慢 {PERF['strategy_x']:.1f}×、"
-                   f"總時間 {PERF['e2e_x']:.2f}×。"
-                   '口徑限制：runner 把 Python 的 new_order 算進引擎段，Rust 的下單則留在策略段，'
-                   '所以引擎段倍率是分段時間比，不是 Rust 核心的獨立加速。'
-                   '這兩份 JSON 沒有記錄原生模組是否為 release 建置、CPU 型號與機器是否閒置，不能說成 release 版本的效能。'
-                   '重建 proxy 的原因：ryanovovo 在 PR #109 的 review 以 cProfile 指出；實驗見 '
-                   'benchmarks/results/issue-50-analysis.md 2.1、2.2（i5-11300H，release 建置，3 次中位數）：'
-                   '一百萬根時，策略段多出的時間有 82.0% 來自讀取訂單清單 list(self.orders)；'
-                   '一百萬根 Python 446.09 s、Rust 219.06 s（2.04×）、保留 proxy 53.30 s（8.37×），'
-                   '三者交易數與最終資金相同；保留 proxy 沒有跑過差分測試。',
-    },
-    {
-        'title': 'Limits and Future Work',
-        'draw': draw_limits,
-        'speech': [
-            '最後說明限制。第一，我們驗證的是有限的案例，不是數學證明，只能說在列出的範圍內沒有找到不一致。'
-            '第二，Rust 的 mutation score 是舊版本的數字。之後我們已經針對漏掉的邊界補了案例，但還沒重跑。',
-            '效能方面，優先要做的是讓 order 物件不要一直重建，改完要重新跑一次差分驗收。'
-            f"記憶體也要注意，Rust 版的峰值增加量是 Python 的 {PERF['memory_range'][0]:.1f} 到 "
-            f"{PERF['memory_range'][1]:.1f} 倍，來源還需要用 heap profiler 確認。",
-            '下單最多的情況，我們在兩台機器上都得到大約 2 倍的加速，但第一台沒有記錄是不是 release 建置。',
-        ],
-        'sources': 'doc/issue-47-differential-validation.md「Historical evidence and limits」；'
-                   'doc/test-strategy.md 5.3、第 6 節；PR #91（補上的 B5 與保證金邊界案例）；'
-                   '效能 JSON 同上一頁；benchmarks/results/issue-50-analysis.md 2.2 與第 3 節（PR #109）。',
-    },
-    {
-        'title': 'Conclusion',
-        'draw': draw_conclusion,
-        'speech': [
-            f'總結一下。在我們承諾支援的範圍內，{TOTAL[1]} 個驗收案例兩個引擎都一致，沒有未解釋的不一致。'
-            '1 個差異有記錄、有共識，不支援的功能會明確拒絕。',
-            '這個結論不是靠單一一種測試。覆蓋率找到沒跑到的空單，mutation testing 找到沒驗證的邊界，'
-            '隨機比對找到 20 和 20.0 的型別差異，每一種都補上了其他方法看不到的地方。',
-            f"在這個前提下，下單最多的情況快了大約 {PERF['e2e_x']:.0f} 倍，下一個瓶頸在 Python 和 Rust 的交界。"
-            '以上是我們的報告，謝謝大家。',
-        ],
-        'sources': '彙整前面各頁。',
-    },
-]
-
-
 def add_notes(slide, speech, sources):
     tf = slide.notes_slide.notes_text_frame
     tf.text = ''
@@ -585,17 +288,20 @@ def seconds(speech):
     return round(units / UNITS_PER_SECOND)
 
 
-def write_speech():
-    total = seconds(COVER_SPEECH) + sum(seconds(spec['speech']) for spec in SLIDES)
+def load_pages():
+    return [importlib.import_module(f'slides.{path.stem}') for path in sorted((HERE / 'slides').glob('p*.py'))]
+
+
+def write_speech(pages):
+    total = sum(seconds(page.SPEECH) for page in pages)
     out = [f'# 期末報告演講稿（約 {total / 60:.0f} 分鐘）', '',
-           '> **草稿，待全組 review（#51）。** 由 `build_final.py` 產生，請改腳本後執行 `make.sh`，不要直接改本檔。'
-           '時間以每秒 4.5 字估算，不含換頁與換人。', '',
-           f'## 第 1 頁，封面：{" ".join(COVER["title"])}（約 {seconds(COVER_SPEECH)} 秒）', '',
-           *COVER_SPEECH, '', f'來源：{COVER_SOURCES}', '']
-    for i, spec in enumerate(SLIDES, 2):
-        out += [f'## 第 {i} 頁：{spec["title"]}（約 {seconds(spec["speech"])} 秒）', '']
-        out += [text + '\n' for text in spec['speech']]
-        out += [f'來源：{spec["sources"]}', '']
+           '> **草稿，待全組 review（#51）。** 由 `build_final.py` 產生，請改 `slides/` 的檔案後執行 `make.sh`，不要直接改本檔。'
+           '時間以每秒 4.5 字估算，不含換頁與換人。', '']
+    for i, page in enumerate(pages, 1):
+        label = '，封面' if i == 1 else ''
+        out += [f'## 第 {i} 頁{label}：{page.TITLE}（約 {seconds(page.SPEECH)} 秒）', '']
+        out += [text + '\n' for text in page.SPEECH]
+        out += [f'來源：{page.SOURCES}', '']
     (HERE / '演講稿.md').write_text('\n'.join(out).rstrip() + '\n', encoding='utf-8')
 
 
@@ -607,17 +313,16 @@ def main():
         ids.remove(sid)
     layouts = {layout.name: layout for layout in prs.slide_layouts}
 
-    cover = prs.slides.add_slide(layouts['TITLE'])
-    add_cover(cover)
-    add_notes(cover, COVER_SPEECH, COVER_SOURCES)
-    for spec in SLIDES:
-        slide = prs.slides.add_slide(layouts['TITLE_ONLY'])
-        slide.shapes.title.text_frame.text = spec['title']
-        set_font(slide.shapes.title.text_frame.paragraphs[0].runs[0].font, 26, INK, True)
-        spec['draw'](slide)
-        add_notes(slide, spec['speech'], spec['sources'])
+    pages = load_pages()
+    for i, page in enumerate(pages):
+        slide = prs.slides.add_slide(layouts['TITLE_ONLY' if i else 'TITLE'])
+        if i:  # the cover draws its own title
+            slide.shapes.title.text_frame.text = page.TITLE
+            set_font(slide.shapes.title.text_frame.paragraphs[0].runs[0].font, 26, INK, True)
+        page.draw(slide)
+        add_notes(slide, page.SPEECH, page.SOURCES)
     prs.save(HERE / 'final.pptx')
-    write_speech()
+    write_speech(pages)
 
 
 if __name__ == '__main__':
