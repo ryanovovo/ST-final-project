@@ -7,3 +7,6 @@
 *.xdv
 *.synctex.gz
 main.pdf
+
+# Student IDs for the cover; the repository is public
+student-ids.tex
