@@ -1,3 +1,9 @@
+% 學號不進 git（repo 是公開的）。編譯繳交版前，在 final_report/ 建立 student-ids.tex：
+%   \newcommand{\idLiao}{...}  \newcommand{\idTseng}{...}  \newcommand{\idLin}{...}
+\InputIfFileExists{student-ids}{}{}
+\providecommand{\idLiao}{\todo{student ID}}
+\providecommand{\idTseng}{\todo{student ID}}
+\providecommand{\idLin}{\todo{student ID}}
 \begin{titlepage}
 \centering
 \vspace*{3cm}
@@ -9,9 +15,9 @@
 \begin{tabular}{@{}ll@{}}
 \toprule
 \textbf{Group} & Group 2 \\
-\textbf{Team Members} & 廖友綸 (\todo{student ID}) \\
- & 曾紹幃 (\todo{student ID}) \\
- & 林悦揚 (\todo{student ID}) \\
+\textbf{Team Members} & 廖友綸 (\idLiao) \\
+ & 曾紹幃 (\idTseng) \\
+ & 林悦揚 (\idLin) \\
 \textbf{Category} & Category 1: Open Source Contribution \\
 \textbf{Target Project} & \href{https://github.com/kernc/backtesting.py}{kernc/backtesting.py} v0.6.6 \\
 \textbf{GitHub Repository} & \url{https://github.com/ryanovovo/ST-final-project} \\

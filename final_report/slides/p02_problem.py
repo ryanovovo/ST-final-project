@@ -16,7 +16,7 @@ SPEECH = [
 SOURCES = (
     '實驗：v0.6.6 的 backtesting.py 第 890 行，多單的 `high >= stop_price` 改成 `high > stop_price`，'
     '2026-12-19 執行 `python -m backtesting.test`，80 個測試全部通過。'
-    '策略：空手時以前一根的最高價下 stop 買單，成交後下一根平倉；使用內附的 GOOG 資料、無手續費、'
+    '策略：空手而且沒有掛單時，才以前一根的最高價下 stop 買單，成交後下一根平倉；使用內附的 GOOG 資料、無手續費、'
     'finalize_trades=True，報酬率 53.61%（88 筆交易）變成 59.45%（86 筆）。改動後報酬較高只是剛好，不是改進。'
     'Coverage 93.02%（Linux，行加分支）：benchmarks/results/coverage-gaps-0.6.6.md。'
     'Mutation score 74.66%（501 / 671），沒被發現的 170 個占 25.3%，其中 43 個沒有測試執行到，'
