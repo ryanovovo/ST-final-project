@@ -6,9 +6,9 @@ original Python engine's tests and implement a Rust matching engine while
 checking observable behavior against Python v0.6.6.
 
 - **Repository:** [ST-final-project](https://github.com/ryanovovo/ST-final-project)
-- **Team members:** [@ryanovovo](https://github.com/ryanovovo),
-  [@fakraze](https://github.com/fakraze), and
-  [@yangerder](https://github.com/yangerder)
+- **Team members:** 廖友綸 ([@ryanovovo])(https://github.com/ryanovovo),
+  曾紹幃 ([@fakraze])(https://github.com/fakraze), and
+  林悦揚 ([@yangerder])(https://github.com/yangerder)
 - **Final report and slides:** [final_report/](final_report/)
 - **Test design and evidence:** [doc/](doc/) and
   [benchmarks/results/](benchmarks/results/)
@@ -53,7 +53,7 @@ class BuyOnce(Strategy):
             self.buy()
 
 
-bt = Backtest(GOOG, BuyOnce, cash=10_000, engine='rust')
+bt = Backtest(GOOG, BuyOnce, cash=10_000, finalize_trades=True, engine='rust')
 result = bt.run()
 print(result['Equity Final [$]'])
 ```
@@ -68,8 +68,8 @@ scope and the documented Python `-O` difference.
 From the repository root after installing the native extension:
 
 ```sh
-# Original Python regression tests
-uv run --no-sync python -m unittest backtesting.test._test
+# Python engine regression tests (the original 80 plus ours), with warnings as errors
+uv run --no-sync python -m backtesting.test
 
 # Native compatibility tests and randomized Python/Rust comparisons
 uv run --no-sync python -m unittest backtesting.test.test_native backtesting.test.test_native_random
@@ -83,8 +83,6 @@ uv run --no-sync python -m backtesting.test.test_issue47_acceptance
 # Rust accounting and regression tests, without Python bindings
 cargo +stable test --manifest-path rust/Cargo.toml --no-default-features
 
-# Complete Python test entry point
-uv run --no-sync python -m backtesting.test
 ```
 
 The formal acceptance inventory comprises **231 rows**: **223 matched**,
@@ -99,18 +97,23 @@ cases, evidence, and limitations.
 ```sh
 # Local coverage using the project's CI coverage configuration
 uv run --no-sync coverage run --rcfile=benchmarks/coverage.cfg -m backtesting.test
+uv run --no-sync coverage run --rcfile=benchmarks/coverage.cfg -m unittest backtesting.test.test_native
+uv run --no-sync coverage combine --rcfile=benchmarks/coverage.cfg
 uv run --no-sync coverage report --rcfile=benchmarks/coverage.cfg
 
 # Python mutation testing (CPU/memory intensive; use at most 4 workers initially)
-TQDM_DISABLE=1 BOKEH_BROWSER=none SKIP_TIMING_TESTS=1 uv run --no-sync mutmut run --max-children 4
+TQDM_DISABLE=1 BOKEH_BROWSER=none SKIP_TIMING_TESTS=1 uv run --no-sync mutmut run --max-children 4 \
+    'backtesting.backtesting.xǁ_Brokerǁ*' 'backtesting.backtesting.xǁOrderǁ*' \
+    'backtesting.backtesting.xǁTradeǁ*' 'backtesting.backtesting.xǁPositionǁ*' \
+    'backtesting.backtesting.x__commission_rates*'
 
 # Small, repeatable native-engine benchmark
+VIRTUAL_ENV="$PWD/.venv" uvx --from maturin==1.16.0 maturin develop --release --uv --manifest-path rust/Cargo.toml
 uv run --no-sync python -m benchmarks.run_baseline --engine rust --workloads noop --bars 10000 --repeat 1
 ```
 
-CI also measures the native Python adapter and combines coverage data; the
-local coverage commands above are not a replacement for that combined CI
-report. Historical and recent results, including methodology and limitations,
+The coverage commands above include the native Python adapter and combine
+the results using the same configuration as CI. Historical and recent results, including methodology and limitations,
 are recorded in [Python mutation measurements](benchmarks/results/mutation-0.6.6.md),
 [performance analysis](benchmarks/results/issue-50-analysis.md), and
 [the benchmark results directory](benchmarks/results/). For Rust mutation
