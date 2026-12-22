@@ -35,3 +35,5 @@ The two coverage values show only a trend: the code has grown, and the current v
 \end{figure}
 
 By our classification, none of the 67 remaining mutants points to a missing check of the matching rules (Appendix~\ref{app:mutants}). Another member measured the score again on a different machine (\pr{123}) and got the same 604 of 671, with the same 24 survivors.
+
+We measured the Rust engine in a similar way with cargo-mutants (\pr{98}, repeated in \pr{123}). Of the 670 mutants that compile, the differential tests alone caught 511 (76.3\%), and together with the tests in \code{test_native.py} they caught 640 (95.5\%). One mutant timed out and 29 survived. Of these 29, 12 are real gaps, mostly orders with \code{trade_on_close} and extreme fractional sizes.

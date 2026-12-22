@@ -31,6 +31,11 @@ Likelihood is medium when a problem needs a specific combination of conditions, 
 
 {\small
 \begin{xltabular}{\linewidth}{@{}l L l l l@{}}
+\caption{Risks with medium or low priority}\\
+\toprule
+\textbf{\#} & \textbf{Risk} & \textbf{Likelihood} & \textbf{Impact} & \textbf{Priority} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{\#} & \textbf{Risk} & \textbf{Likelihood} & \textbf{Impact} & \textbf{Priority} \\
 \midrule
@@ -69,6 +74,11 @@ The Python tests are in \code{_test.py}, the paired tests that run both engines 
 
 {\footnotesize
 \begin{xltabular}{\linewidth}{@{}l L L@{}}
+\caption{Tests for each boundary}\\
+\toprule
+\textbf{\#} & \textbf{Python engine} & \textbf{Both engines} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{\#} & \textbf{Python engine} & \textbf{Both engines} \\
 \midrule
@@ -115,29 +125,7 @@ We left the \code{__repr__} mutants because the printed text is not part of the 
 \section{Contribution Details}
 \label{app:log}
 
-\textbf{The 13 bug issues for backtesting.py v0.6.6.} Some issues combine related defects. ``Reproduced'' means that tests marked as expected failures describe the correct behavior; for \issue{19}, the duplicated shared memory has no test.
-
-{\small
-\begin{xltabular}{\linewidth}{@{}l L l@{}}
-\toprule
-\textbf{Issue} & \textbf{Bug} & \textbf{Status} \\
-\midrule
-\endhead
-\issue{14} & Indicators kept in a list or dict reveal future data & Reproduced \\
-\issue{15} & \code{resample_apply} reveals future closes when it converts intraday data to weeks, months or quarters & Fixed (\pr{83}) \\
-\issue{16} & Annualized return is wrong for periods such as two weeks or a quarter & Reproduced \\
-\issue{17} & \code{crossover} misses a crossing that passes through an equal value & Reproduced \\
-\issue{18} & \code{optimize} interprets its search options inconsistently & Reproduced \\
-\issue{19} & Parallel \code{optimize} fails to pickle some strategies and commissions, and copies its shared memory repeatedly & Reproduced in part \\
-\issue{20} & \code{random_ohlc_data} and \code{FractionalBacktest} mishandle their input data & Reproduced \\
-\issue{21} & A non-datetime index crashes on pandas 3 & Fixed (\pr{57}), \upstream{1447} \\
-\issue{22} & \code{plot()} crashes when there are trades but no drawdown & Fixed (\pr{71}), \upstream{1446} \\
-\issue{35} & An indicator with text values crashes \code{run()} & Reproduced \\
-\issue{36} & \code{TrailingStrategy} fills missing values with future data and can compute a negative SL & Reproduced \\
-\issue{37} & \code{resample_apply} crashes when called from the top level of a script or with a \code{partial} & Reproduced \\
-\issue{38} & \code{lib.compute_stats} books the whole profit of a trade on its entry bar & Reproduced \\
-\bottomrule
-\end{xltabular}}
+\textbf{The 13 bug issues for Backtesting.py v0.6.6.} Table~\ref{tab:bugs} lists each bug and its status.
 
 \textbf{The other 48 issues in our repository.}
 
@@ -160,6 +148,11 @@ Sending fixes upstream & \issue{67}, \issue{87} \\
 
 {\footnotesize
 \begin{xltabular}{\linewidth}{@{}l l L@{}}
+\caption{Pull requests up to \pr{119}}\\
+\toprule
+\textbf{Pull request} & \textbf{Author} & \textbf{Content} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Pull request} & \textbf{Author} & \textbf{Content} \\
 \midrule
