@@ -21,7 +21,7 @@ that it behaves like the original. The three questions from Chapter~C have these
 
 This is evidence for a defined scope and a finite set of cases, not a proof for every input. It
 also shows agreement with version 0.6.6, including its defects, rather than correctness. In
-our benchmarks the Rust engine was 1.44 to 2.36 times faster in total, but its peak memory
+our benchmarks the Rust engine was 1.44 to 2.36 times as fast in total, but its peak memory
 increase was 1.46 to 2.73 times that of the Python engine.
 
 \subsection{Hardest Parts and Lessons}
@@ -57,7 +57,7 @@ Each member also names the one item that was hardest for them:
     learned to decide how to verify a task before assigning it.
   \item \textbf{曾紹幃:} My biggest challenge was getting Rust to call Python's warning handler
     at the right moment. In one test, the margin warning came after the long position closed
-    but before the sell order left the queue (\pr{91}). In another, the handler cancelled the
+    but before the sell order left the queue (\pr{91}). In another, the handler canceled the
     next order before it could fill (\pr{74}). I learned to test what the handler can see and
     change while the engine is still processing a bar.
   \item \textbf{林悦揚:} My biggest challenge was designing reliable Python/Rust differential tests,
