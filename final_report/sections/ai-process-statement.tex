@@ -1,0 +1,55 @@
+\section{AI Process Statement}
+
+We used AI tools heavily in this project.
+
+\subsection{Tools Used}
+
+{\small
+\begin{tabularx}{\linewidth}{@{}l l L@{}}
+\toprule
+\textbf{Member} & \textbf{Tool} & \textbf{Used for} \\
+\midrule
+廖友綸 & Claude Code & Auditing the source code; planning issues; drafting tests, documents and PR reviews; setting up CI; running mutation tests and benchmarks; preparing the progress slides and this member's final slides; drafting this member's report sections \\
+曾紹幃 & Claude Code & Helping to write code, tests, documents and PR reviews (such as \pr{109}) \\
+ & Codex & Organizing the division of work; writing the conclusion chapter (\pr{124}); running three tests that compare both engines \\
+林悦揚 & ChatGPT/Codex & Understanding the differential testing specification and the acceptance results; checking documents and measurements in PR reviews; comparing benchmark results; organizing issues and pull requests \\
+\bottomrule
+\end{tabularx}}
+
+The AI drafted and executed; the team decided on the scope, which differences to accept, which bugs to fix, what to send upstream and what to merge. AI-written code had to pass the same CI as any other code, and most pull requests were also reviewed by another member. The AI-drafted review on \pr{109} states that a member confirmed it before it was posted.
+
+\subsection{Prompts}
+
+廖友綸 wrote both prompts, for Claude Code. They are quoted in the original Chinese, including a typo.
+
+\begin{quote}
+\textbf{Prompt 1 (2026-11-09):} 「把整個code base都看過\ 看看可能有什麼淺在問題」\\
+\emph{Read the whole code base and see what potential problems there might be.}
+\end{quote}
+
+\textbf{Result:} a list that included 22 problems: some silently give wrong results, others crash on valid use or contradict the documentation. We read draft issues before publishing anything, grouped related problems into nine issues (\issue{14} to \issue{22}), and later split off four separate causes (\issue{35} to \issue{38}). These are the 13 bug issues in this report.
+
+\textbf{Why it worked:} the scope was clear, but the goal was open and did not suggest an answer. Most entries came with output from running the code, and no issue was opened before a member had approved the drafts.
+
+\begin{quote}
+\textbf{Prompt 2 (2026-11-20):} 「用獨立的agent去review你寫的，最多5輪」\\
+\emph{Have independent agents review what you wrote, for at most five rounds.}
+\end{quote}
+
+\textbf{Result:} in the first round, an agent that could not see the earlier conversation found 6 errors that had to be fixed and 12 that should be fixed in the draft of our Test Strategy Document.
+
+\textbf{Why it worked:} an AI that checks its own work tends to repeat its own assumptions. A reviewer that does not know the intended conclusion has to check the code again.
+
+\subsection{Verification}
+
+We do not accept an AI's description of its own work as evidence. These three mistakes really happened:
+
+\begin{enumerate}
+\item \textbf{A wrong rule (\pr{72}).} The AI-drafted Test Strategy Document said that when the open jumps past a trigger price, the order fills at the open. A separate AI agent ran the original engine and found that this is false for stop-limit orders, which can fill at the stop price even when it lies outside the bar's range. The corrected rule was still incomplete: in the pull request, a teammate reproduced the cases on v0.6.6 and showed one where the order does not fill in the first pass. \code{test_b17_stop_limit_after_a_gap} now pins both results (\pr{97}).
+
+\item \textbf{A test that missed a fault (\pr{56}).} In the first AI-written assertions for \code{test_position_close_portion}, the expected values were derived from the number of closes that actually happened. Mutation testing changed \texttt{* portion} to \texttt{/ portion}, so that every partial close became a full close, and the test still passed. It caught the fault only after we wrote out the expected sizes for repeatedly closing half of 10 units: 5, 2, 2, 1 (Python rounds 2.5 and 1.5 to 2).
+
+\item \textbf{An overstated claim (\pr{110}).} The AI-drafted speech for our progress report said that all 231 acceptance cases match. While preparing the final report, a teammate compared this with the acceptance document: 223 cases match, and the other 8 are a known difference, unsupported features and a framework check (\pr{112}).
+\end{enumerate}
+
+We therefore follow four rules: write expected values by hand from the rule, check that every important test can fail, confirm statements about behavior by running the original engine, and trace every number in the report to a result file, a CI run or a pull request.

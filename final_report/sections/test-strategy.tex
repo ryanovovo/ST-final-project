@@ -1,0 +1,142 @@
+\section{Test Strategy Document}
+
+Appendix~\ref{app:terms} explains the trading terms in this section. The complete plan, with the test behind every case, is \href{\repo/blob/master/doc/test-strategy.md}{\code{doc/test-strategy.md}} (in Chinese) in our repository.
+
+The tests answer two questions. Are the existing Python tests strong enough to act as a safety net for the rewrite? And does the Rust engine behave like the original within the scope we promise to support? For the second question, the \textbf{test oracle} is the \emph{actual} behavior of the v0.6.6 Python engine, not its documentation or what we think is right, so Rust must reproduce even behavior that looks like a defect. Discrete results, such as order sizes and the bar of each fill, must be identical. Our specification, fixed before the acceptance matrix was written, allows entry and exit prices to differ by a relative error of $10^{-12}$ or an absolute error of $10^{-9}$, and cash, equity and profit by $10^{-9}$ (relative) or $10^{-6}$ (absolute).
+
+\subsection{Testing Scope}
+
+{\small
+\begin{tabularx}{\linewidth}{@{}l >{\hsize=1.25\hsize}L >{\hsize=.75\hsize}L@{}}
+\toprule
+ & \textbf{Item} & \textbf{Technique or reason} \\
+\midrule
+\textbf{Tested} & Order matching: market, limit, stop, stop-limit, stop-loss (SL) and take-profit (TP) orders, cancellation & Unit and differential tests \\
+ & Accounting: positions, margin, commission, bankruptcy & Unit and differential tests; fuzzing for positions, fees and cash \\
+ & State a strategy can read at each bar: cash, equity, orders, trades & Differential tests \\
+ & Exceptions and warnings: type and the bar where they occur & Differential tests \\
+ & Shared Python code outside the engine: indicators, \code{optimize}, \code{lib} & Unit tests, bug reproductions \\
+ & Strength of the tests themselves & Coverage, mutation testing \\
+\midrule
+\textbf{Ignored} & Visual appearance of plots & Outside the rewrite \\
+ & Features the Rust engine does not support, such as callable commission and \code{float32} prices & We only check that they are rejected \\
+ & Wording of error messages & Not a promised behavior, though some tests compare it \\
+ & Rust engine on macOS and Windows & CI builds it on Linux only \\
+\bottomrule
+\end{tabularx}}
+
+\subsection{Risk Assessment}
+
+We identified 34 risks and rated likelihood and impact on three levels. \textbf{Impact is high when the result is wrong and no error is raised}, because users may then act on a wrong backtest. Likelihood is high when the problem has already occurred, or when the original behavior is so counter-intuitive that a natural rewrite gets it wrong. These are the ten risks rated high on both; the other 24 are in Appendix~\ref{app:risks}. B numbers refer to the boundaries in Section~\ref{sec:bva}.
+
+{\small
+\begin{tabularx}{\linewidth}{@{}l >{\hsize=1.3\hsize}L >{\hsize=.7\hsize}L@{}}
+\toprule
+\textbf{\#} & \textbf{Critical failure mode} & \textbf{Covered by} \\
+\midrule
+R1 & The order queue has the wrong sequence, so an SL is not processed first & Differential tests, B4 \\
+R2 & Wrong precedence when one bar hits both stop and limit, or both SL and TP & Differential tests, B3, B4 \\
+R3 & Wrong condition for processing the queue a second time on the same bar & Differential tests, B5 \\
+R4 & An order size given as a fraction of funds becomes one unit too many or too few & Differential tests, B7, B8 \\
+R5 & FIFO closing and the margin check happen in the wrong sequence & Differential tests \\
+R6 & Trades are liquidated differently at bankruptcy & Differential tests, B10 \\
+R7 & \code{exclusive_orders} cancels a different set of waiting orders & Differential tests \\
+R8 & Different price when a fill lies outside the bar's range & Differential tests for B16; B17 once by hand \\
+R29 & Coverage is high, but the tests do not check the results & Mutation testing \\
+R30 & The input generator never produces the critical situations & Checks that random strategies reach shorts, partial closes, margin shortage and bankruptcy \\
+\bottomrule
+\end{tabularx}}
+
+\textbf{Example (R2, R3).} Suppose one bar touches both prices of a long stop-limit order whose limit is below its stop. The original engine pessimistically assumes that the limit was touched first, before the stop had activated the order. It therefore does not fill the order, but marks the stop as triggered. If a market order with an SL fills on the same bar, the engine processes the whole queue a second time, and the waiting order, now a plain limit order, can fill. Whether an order fills thus depends on an unrelated order. We cover this with two cases that differ only in whether the second pass happens: \code{test_gap_stop_limit_waits_on_first_pass} and \code{test_same_bar_rerun_fills_the_cleared_stop_limit}.
+
+\subsection{Technique 1: Equivalence Partitioning}
+
+We grouped inputs by order parameters, by the state when the order is placed, and by engine settings, because inputs in one class should take the same path through the engine. Our goal was at least one test per class, and \pr{97} filled the gaps we had found in the Python suite. The main classes are:
+
+{\small
+\begin{tabularx}{\linewidth}{@{}l >{\hsize=1.1\hsize}L >{\hsize=.9\hsize}L@{}}
+\toprule
+\textbf{Dimension} & \textbf{Valid classes} & \textbf{Invalid or special classes} \\
+\midrule
+Order type & Market, limit, stop, stop-limit, SL/TP, closing order & --- \\
+Direction & Long, short & --- \\
+\code{size} & Whole number (units); between 0 and 1 (fraction of funds) & 0, negative, 1.5: \code{AssertionError} \\
+SL/TP vs.\ entry price & Long: SL $<$ price $<$ TP; short: reversed & Wrong side or equal: \code{ValueError} \\
+Existing position & None; same direction; opposite and smaller, equal or larger & --- \\
+Margin & Sufficient & Insufficient: canceled with a warning \\
+Bar vs.\ trigger price & Not touched; touched within the bar; jumped over at the open (gap) & --- \\
+Engine settings & \code{hedging}, \code{exclusive_orders}, \code{trade_on_close}, \code{finalize_trades}: on and off; leverage: with and without & \code{margin} or \code{cash} out of range: \code{AssertionError} \\
+\bottomrule
+\end{tabularx}}
+
+\textbf{Example: the missing short side.} We mapped the unexecuted branches in the coverage report back to these classes. Most of the high-priority gaps were in one class: long orders were tested, but the corresponding branches for short orders were not. A total coverage of 93\% does not reveal this. \pr{54} added cases such as \code{test_short_order_requires_tp_below_price_below_sl}, and \pr{55} covered the short side of two built-in strategies.
+
+\subsection{Technique 2: Boundary Value Analysis}
+\label{sec:bva}
+
+At a class boundary, the original code often decides with a single comparison, and writing \code{>} instead of \code{>=} changes the result. We identified 19 boundaries. The table lists the values that probe each one and the result in the original engine. Appendix~\ref{app:bva} names the tests.
+
+{\small
+\begin{xltabular}{\linewidth}{@{}l l L@{}}
+\caption{The 19 boundaries and their expected results}\\
+\toprule
+\textbf{\#} & \textbf{Boundary} & \textbf{Values probed and expected result} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{\#} & \textbf{Boundary} & \textbf{Values probed and expected result} \\
+\midrule
+\endhead
+B1 & Stop trigger & High (long) or low (short) equals the stop: triggers. Smallest float step short of it: does not \\
+B2 & Limit trigger & Low (long) or high (short) equals the limit: triggers. Smallest float step short: does not \\
+B3 & Stop and limit on one bar & Limit equals stop: no fill in the first pass \\
+B4 & SL and TP on one bar & Both inside the bar's range: SL fills first \\
+B5 & SL/TP on the entry bar & Entry by a stop order. TP equals the high: closes on the same bar. SL equals the low: warns and waits \\
+B6 & SL/TP at order time & SL or TP equals the entry price: \code{ValueError} \\
+B7 & Fraction or units & 1: one unit. Just below 1: fraction of funds \\
+B8 & Rounding of a fraction & Funds 1.0 at unit price 0.1: 9 units, not 10 \\
+B9 & Margin check & Cost equals free margin: fills. One unit more: canceled \\
+B10 & Bankruptcy & Equity 0: bankrupt. Equity 0.5: continues \\
+B11 & Smallest partial close & Half of 2 units or of 1 unit: closes 1 unit, never 0 \\
+B12 & \code{portion} to close & 0 or above 1: \code{AssertionError}. 1: closes all \\
+B13 & \code{cash}, \code{margin} & Cash 0, margin 0 or 1.01: \code{AssertionError}. Cash 0.5, margin 1: accepted \\
+B14 & First tradable bar & 5-bar moving average: first strategy call on the sixth bar \\
+B15 & Last bar & Order on the last bar: fills at that bar's open during finalization \\
+B16 & Stop with \code{trade_on_close} & Previous close below or above the stop: the worse of the two prices \\
+B17 & Stop-limit after a gap & Open beyond the stop (long). Limit above the stop and reached: fills at the stop price. Limit below the stop: waits \\
+B18 & \code{commission} & $-0.1$ (a rebate): accepted. 0.1: \code{AssertionError} \\
+B19 & New \code{trade.sl} or \code{trade.tp} & 0, negative, infinity: \code{AssertionError} \\
+\bottomrule
+\end{xltabular}}
+
+\textbf{Example: rounding of a fraction (B8).} In Python, \texttt{1.0 // .1} is 9.0 but \texttt{1.0 / .1} is 10.0, because 0.1 has no exact floating-point representation. A Rust version that divides first and then rounds down would buy one unit too many, without any error. \code{test_b8_relative_size_uses_floor_division} pins the 9 units of the original engine, and \code{test_fractional_size_includes_fixed_fee_and_float_floor_division} compares both engines at the same kind of boundary.
+
+\subsection{Technique 3: Fuzzing and Automation}
+
+{\small
+\begin{tabularx}{\linewidth}{@{}l >{\hsize=1.25\hsize}L >{\hsize=.75\hsize}L@{}}
+\toprule
+\textbf{Tool} & \textbf{Configuration} & \textbf{Question it answers} \\
+\midrule
+GitHub Actions & Runs on every pull request; \code{lint}, \code{coverage}, \code{build} and \code{differential} must pass before merging & Did a change break existing behavior? \\
+coverage.py & Lines and branches, no source lines excluded; CI fails below 92\% & Which branches never run? \\
+mutmut, cargo-mutants & Mutate only the matching engine: 671 Python and 677 Rust mutants & Do the tests fail when the engine is broken? \\
+Hypothesis & Generates valid price bars, fees and settings for fixed order programs; the same 32 examples for each of three groups of features on every CI run & Do both engines agree on market data we did not choose? \\
+Random strategies & Mix orders, cancellations and partial closes; 200 programs per CI run, each replayable by its number & Do both engines agree on combinations nobody thought of? \\
+cargo-fuzz & Compares FIFO, fees, cash and equity with a small, independent accounting model; 20 seconds per CI run & Does the Rust engine panic or miscount money? \\
+\bottomrule
+\end{tabularx}}
+
+Fuzzing does not need the Python engine, because the accounting model serves as its oracle, so it can try many inputs quickly. Our first run, with AddressSanitizer enabled, tried 124,262 inputs in 61 seconds and found no problem. The fuzzer generates only market orders and full closes, so conditional orders, partial closes, margin limits and bankruptcy are left to the other techniques.
+
+\subsection{Test Case Design}
+
+No technique is enough on its own: coverage shows what never runs, mutation testing what runs but is not checked, and differential testing where the engines disagree. We followed three rules:
+
+\begin{itemize}
+\item \textbf{Write expected values by hand from the rule, then run the original engine.} If they differ, we correct our understanding of the rule instead of copying the output. Only a few regression tests still pin recorded totals.
+\item \textbf{Use fixed cases for boundaries.} A randomly generated price almost never equals a trigger price.
+\item \textbf{Make ``unsupported'' an explicit result.} A case counts as unsupported only if the engine raises the dedicated exception. It is never skipped and never counted as a match.
+\end{itemize}
+
+\textbf{Worked example (B9).} The rule is that an order is canceled only if it costs \emph{more} than the free margin. The boundary is therefore an order that costs exactly the free margin, and its neighbor is one unit more. \code{test_margin_capacity_accepts_equality_and_rejects_one_unit_over} runs both, long and short, on both engines. The first must fill; the second must be canceled with a \code{UserWarning}.

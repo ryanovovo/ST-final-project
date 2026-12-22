@@ -1,0 +1,39 @@
+\subsection{Test Enhancement}
+
+Differential testing takes the Python engine as correct, so it would blame Rust for an accidental change to the Python engine. The regression tests of the Python engine must catch such a change, and we first measured whether they could.
+
+\begin{tabularx}{\linewidth}{@{}L r r@{}}
+\toprule
+ & \textbf{v0.6.6} & \textbf{Now} \\
+\midrule
+Regression tests (27 of the 173 are expected failures for known bugs) & 80 & 173 \\
+Coverage of lines and branches on Linux & 93.02\% & 95.78\% \\
+Mutation score of the matching engine & 74.66\% (501/671) & \textbf{90.01\%} (604/671) \\
+\bottomrule
+\end{tabularx}
+
+The two coverage values show only a trend: the code has grown, and the current value also includes the 47 tests of the Rust engine, most of which compare it with Python.
+
+\textbf{High coverage does not mean the results are checked.} In v0.6.6, only one branch of the main matching function, \code{_process_orders}, was never executed, so it looked almost fully tested. Yet 60 of its 271 mutants survived: the code was changed and no test failed. In the whole engine, 127 executed mutants survived; another 43, all in \code{__repr__}, were never executed. We classified 59 of the 127 as changes in behavior (nine later proved equivalent). The largest group of these, 21 mutants, was boundary comparisons, such as \code{>=} changed to \code{>} in the stop trigger.
+
+\textbf{More tests are not automatically stronger tests} (Figure~\ref{fig:mutation}). In project week 2 we covered the missing short side and added missing assertions (\pr{54} to \pr{56}), which raised the score by 2.5 points. From the end of week 2 to week 5 the suite grew by 45 tests, but only one more mutant was killed: 31 of these tests (27 expected failures and 4 supporting checks) concern known bugs outside the engine and were left out of the mutation runs, and most others cover exceptions and optimizer options. Then \pr{97} added 29 tests aimed at the classes and boundaries of Section~D, and these killed 85 more.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, bar width=1.1cm, width=0.82\linewidth, height=4cm, ymin=0, ymax=115, ytick={0,25,50,75,100},
+  symbolic x coords={a,b,c,d}, xtick=data, enlarge x limits=0.18,
+  xticklabels={v0.6.6,Week 2,Week 5,With boundary tests},
+  xticklabel style={align=center, font=\small}, ylabel={Mutation score (\%)}, ylabel style={font=\small},
+  yticklabel style={font=\small}, axis lines*=left, ymajorgrids, grid style={gray!25},
+  nodes near coords, nodes near coords style={font=\small, fill=white, inner sep=1pt, yshift=2pt, /pgf/number format/.cd, fixed, fixed zerofill, precision=2}]
+\addplot[fill=teal!70, draw=none] coordinates {(a,74.66) (b,77.20) (c,77.35) (d,90.01)};
+\end{axis}
+\end{tikzpicture}
+\caption{Mutation score of the matching engine (671 mutants; refactoring replaced 15 of them after week 2)}
+\label{fig:mutation}
+\end{figure}
+
+By our classification, none of the 67 remaining mutants points to a missing check of the matching rules (Appendix~\ref{app:mutants}). Another member measured the score again on a different machine (\pr{123}) and got the same 604 of 671, with the same 24 survivors.
+
+We measured the Rust engine in a similar way with cargo-mutants (\pr{98}, repeated in \pr{123}). Of the 670 mutants that compile, the differential tests alone caught 511 (76.3\%), and together with the tests in \code{test_native.py} they caught 640 (95.5\%). One mutant timed out and 29 survived. Of these 29, 12 are real gaps, mostly orders with \code{trade_on_close} and extreme fractional sizes.
