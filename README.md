@@ -6,9 +6,9 @@ original Python engine's tests and implement a Rust matching engine while
 checking observable behavior against Python v0.6.6.
 
 - **Repository:** [ST-final-project](https://github.com/ryanovovo/ST-final-project)
-- **Team members:** 廖友綸 ([@ryanovovo])(https://github.com/ryanovovo),
-  曾紹幃 ([@fakraze])(https://github.com/fakraze), and
-  林悦揚 ([@yangerder])(https://github.com/yangerder)
+- **Team members:** 廖友綸 ([@ryanovovo](https://github.com/ryanovovo)),
+  曾紹幃 ([@fakraze](https://github.com/fakraze)), and
+  林悦揚 ([@yangerder](https://github.com/yangerder))
 - **Final report and slides:** [final_report/](final_report/)
 - **Test design and evidence:** [doc/](doc/) and
   [benchmarks/results/](benchmarks/results/)
