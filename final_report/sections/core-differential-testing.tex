@@ -26,16 +26,14 @@ framework additionally checked that unsupported Rust features raised
 an explicit exception instead of producing misleading results.
 
 \paragraph{Acceptance results.}
-Issue~\issue{47} concluded with 231 inventory entries. Of these,
+Issue~\issue{47} concluded with 231 acceptance cases. Of these,
 223 matched between the Python and Rust engines, one was an accepted
 known difference, six verified explicit rejection of unsupported
 features, and one verified that the comparison framework detected
 an intentionally modified engine. There were no unexplained
-mismatches or failed acceptance entries. The 231 entries are
-inventory rows; additional subtests and Hypothesis examples are
-counted separately.
-
-Table~\ref{tab:acceptance} lists the acceptance entries by scope.
+mismatches or failed cases. Subtests and Hypothesis examples inside
+a case are counted separately.
+Table~\ref{tab:acceptance} lists the cases by scope.
 
 \begin{table}[ht]
 \centering\small
@@ -43,7 +41,7 @@ Table~\ref{tab:acceptance} lists the acceptance entries by scope.
 \label{tab:acceptance}\smallskip
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-\textbf{Scope} & \textbf{Rows} & \textbf{Matched} & \textbf{Known difference} & \textbf{Unsupported} \\
+\textbf{Scope} & \textbf{Cases} & \textbf{Matched} & \textbf{Known difference} & \textbf{Unsupported} \\
 \midrule
 Market orders and accounting (\issue{44}) & 71 & 71 & 0 & 0 \\
 Limit, stop and SL/TP orders (\issue{45}) & 63 & 63 & 0 & 0 \\
@@ -65,7 +63,7 @@ rejects the input with \texttt{ValueError}. This behavior was
 documented and explicitly accepted rather than misclassified
 as a match.
 
-\paragraph{A defect exposed by state comparison.}
+\paragraph{A bug exposed by state comparison.}
 Random strategies with a type check on every bar found that the size of
 a remaining stop-loss order was the integer \texttt{20} in Python but the
 floating-point \texttt{20.0} in Rust (Table~\ref{tab:inconsistencies}).
@@ -84,7 +82,6 @@ behavior. Unsupported settings are listed in Section~5.3 of
 in Section~6. Differential
 acceptance is part of the repository's required CI checks.
 
-The full case inventory, classifications, and reproduction
-instructions are recorded in
+All cases, classifications, and reproduction instructions are in
 \texttt{doc/issue-47-differential-validation.md}
 and \texttt{doc/differential-testing.md}.

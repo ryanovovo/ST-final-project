@@ -1,4 +1,5 @@
 \section{Introduction and Problem Statement}
+\label{sec:introduction}
 
 \subsection{Target Project}
 
@@ -23,8 +24,8 @@ this out:
 \begin{itemize}
   \item \textbf{High coverage hid weak checks.} Version 0.6.6 has 80 tests and about 93\% line and
     branch coverage. Even so, the missing branches were concentrated on the short side of trades,
-    and mutation testing showed that many faults placed in covered code went unnoticed (Chapter~E).
-  \item \textbf{The original code has defects of its own.} Our review found 13 bugs outside the
+    and mutation testing showed that many faults placed in covered code went unnoticed (Section~\ref{sec:core}).
+  \item \textbf{The original code has bugs of its own.} Our review found 13 bugs outside the
     matching engine. Three of them let a strategy see future data (Table~\ref{tab:bugs}).
   \item \textbf{There was nothing to compare a new engine with.} The project had a single engine, so
     it had no comparison tests and no rule for when two results count as equal.
