@@ -1,0 +1,86 @@
+\section{Conclusion and Reflections}
+
+\subsection{Conclusion}
+
+We moved the matching engine of Backtesting.py to Rust and built a repeatable body of evidence
+that it behaves like the original. The three questions from Chapter~C have these answers:
+
+\begin{enumerate}
+  \item \textbf{Is the oracle tested well enough?} The Python mutation score rose from 74.66\%
+    to 90.01\% (604 of 671 mutants detected). Tests for specific equivalence classes and
+    boundaries accounted for most of the gain (\pr{97}, \pr{123}).
+  \item \textbf{Do the engines agree?} In the acceptance inventory, 223 of 231 rows matched. The
+    other eight are one accepted difference under \texttt{python -O}, six unsupported features
+    that are rejected explicitly, and one row that checks that the comparison detects a broken
+    engine. There was no unexplained mismatch.
+  \item \textbf{Would the tests notice a fault?} On \texttt{1b3e63d}, differential tests detected
+    511 of 670 viable Rust mutants. Native tests caught another 129, bringing the total to
+    640 of 670 (95.5\%). Of the remaining 30, 29 survived and one timed out (\pr{123}).
+    Random strategies also exposed a type difference that final results alone had hidden.
+\end{enumerate}
+
+This is evidence for a defined scope and a finite set of cases, not a proof for every input. It
+also shows agreement with version 0.6.6, including its defects, rather than correctness. In
+our benchmarks the Rust engine was 1.44 to 2.36 times as fast in total, but its peak memory
+increase was 1.46 to 2.73 times that of the Python engine.
+
+\subsection{Hardest Parts and Lessons}
+
+As a team, we met three main difficulties:
+
+\begin{itemize}
+  \item \textbf{Proving equivalence.} Equal trades and equal profit are not enough. The
+    \texttt{20} and \texttt{20.0} difference (Section~\ref{sec:rust-engine}) stayed hidden while we
+    compared only values. \emph{Lesson: define the comparison rules, including types, before
+    implementing.}
+  \item \textbf{Keeping the quirks of version 0.6.6.} Bankruptcy closes only every other trade, and
+    an unrelated order can cause a stop-limit order to fill on the same bar. These look like bugs,
+    but the oracle defines the expected behavior. \emph{Lesson: reproduce the oracle, do not fix
+    it.}
+  \item \textbf{Making it faster.} With one million bars and many open orders, the engine phase
+    became 21.5 times faster, but the total only 1.97 times. Each time the strategy read its
+    orders, their Python proxies were rebuilt, so much of the cost moved from the engine to the
+    strategy.
+    \emph{Lesson: trust executable evidence, not estimates.}
+\end{itemize}
+
+Each member also names the one item that was hardest for them:
+
+\begin{itemize}
+  \item \textbf{廖友綸:} My biggest challenge was planning and dividing the work. AI agents now
+    carry out well-defined tasks very well, but a person still has to split a large project into
+    small tasks that can be executed and verified. I split the Rust engine into three batches, but
+    my first plan required batch 1 to pass differential tests that would not start until the
+    following week, so that check moved to another issue (\issue{44}, \issue{47}). It was also hard
+    to verify that the AI had built what I wanted. One generated test took its expected value from
+    the program's output, and only mutation testing showed that it missed a fault (\pr{56}). I
+    learned to decide how to verify a task before assigning it.
+  \item \textbf{曾紹幃:} My biggest challenge was getting Rust to call Python's warning handler
+    at the right moment. In one test, the margin warning came after the long position closed
+    but before the sell order left the queue (\pr{91}). In another, the handler canceled the
+    next order before it could fill (\pr{74}). I learned to test what the handler can see and
+    change while the engine is still processing a bar.
+  \item \textbf{林悦揚:} My biggest challenge was designing reliable Python/Rust differential tests,
+    to confirm that the engines agree not only on the final results but also on the state the
+    strategy sees on every bar, such as orders, trades, margin and warnings. We therefore added
+    bar-by-bar state comparison, Hypothesis and fixed boundary cases. The acceptance of \issue{47}
+    had no unexpected mismatch, but it later turned out that SL/TP never triggered at all in some
+    Hypothesis cases. I learned that passing tests do not mean complete coverage: besides the
+    results, we must also check that the tests really exercise the behavior we want to verify.
+\end{itemize}
+
+\subsection{With Two More Weeks}
+
+\begin{enumerate}
+  \item \textbf{Stop rebuilding the proxies.} In an experiment on another machine, keeping them
+    alive raised the speedup for many open orders from 2.04 to 8.37 times. This is not part of the
+    engine. A real version must drop each proxy when its order leaves the queue, and it must pass
+    the full acceptance inventory again.
+  \item \textbf{Generate harder inputs.} The fuzz target creates no conditional orders, the random
+    strategies create no stop-limit orders, and the prices generated for the acceptance inventory
+    never reach its SL/TP levels. Fixed cases cover these paths today; generated ones should too.
+  \item \textbf{Explain the memory use.} We have not confirmed why the Rust engine needs more
+    memory. A heap profiler would show whether copying the price data is the cause.
+  \item \textbf{Continue the upstream work.} We would submit our fix for the look-ahead bug in
+    \texttt{resample\_apply} (\issue{87}) and follow up on the two pull requests already submitted.
+\end{enumerate}
