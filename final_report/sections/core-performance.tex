@@ -1,0 +1,58 @@
+\subsection{Performance Evaluation}
+\label{sec:performance}
+
+We evaluated the Rust matching engine against the Python engine using
+three workloads (\texttt{noop}, \texttt{sma\_cross}, and
+\texttt{bracket\_orders}) at 10,000, 100,000, and 1,000,000 bars.
+On an Intel Core i5-13600K running WSL2, both engines were benchmarked
+on the same source revision, with a release build of the Rust engine. Each end-to-end
+measurement used the median of five independent runs. Trade counts
+and final equity agreed between the engines in all nine scenarios.
+
+\paragraph{End-to-end speedup.}
+The Rust engine reduced total execution time in every scenario, with
+speedups ranging from 1.44 to 2.36 times. For one million bars of
+\texttt{bracket\_orders}, Python required 141.97 seconds and Rust
+72.04 seconds, a 1.97-fold speedup. Although the measured engine
+phase became approximately 21.5 times faster (137.1 to 6.4 seconds),
+the strategy phase increased from 3.2 to 62.8 seconds. Therefore,
+accelerating order matching did not produce a comparable improvement
+in total execution time: part of the cost moved to Python--Rust
+interface operations. The phase timing includes the Python bar loop
+and does not isolate the Rust core.
+
+\paragraph{Proxy reconstruction overhead.}
+A separate benchmark on an Intel Core i5-11300H investigated the
+cross-language boundary. In the \texttt{bracket\_orders} strategy,
+reading \texttt{self.orders} repeatedly reconstructs Python proxy
+objects because the proxy cache uses weak references. At one million
+bars, constructing the order list accounted for 82.0\% of the
+additional strategy time, while releasing proxies accounted for
+another 10.5\%. This explains why fine-grained proxy operations can
+offset faster matching.
+
+In that same benchmark, the unmodified Rust engine completed the
+workload in 219.06 seconds versus Python's 446.09 seconds
+(2.04-fold speedup). An \emph{experimental} strong-reference proxy
+cache reduced Rust's time to 53.30 seconds (8.37-fold speedup
+relative to Python). The experiment was not merged into the engine:
+it retains proxies indefinitely and was not run through the
+differential tests. Its result illustrates optimization
+potential, not production performance. Absolute execution times from
+the two benchmark machines must not be compared directly.
+
+\paragraph{Memory and limitations.}
+The Rust engine's median peak resident-set-size increase was
+1.46--2.73 times the Python engine's across the nine workloads.
+The cause has not been established through memory profiling.
+The boundary microbenchmark was run on one laptop and is sensitive
+to background activity, especially for nanosecond-scale measurements.
+These results support an important trade-off: moving matching
+operations to Rust improves throughput, but proxy lifecycle and
+cross-language calls remain important costs. A future optimization
+should reduce proxy reconstruction while preserving object identity,
+correct lifetime management, and behavioral equivalence.
+
+Detailed environments, measurements, limitations, and reproduction
+commands are provided in
+\texttt{benchmarks/results/issue-50-analysis.md} (Issue~\issue{50}).

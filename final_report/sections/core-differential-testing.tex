@@ -1,0 +1,90 @@
+\subsection{Differential Testing and Acceptance Results}
+\label{sec:differential-testing}
+
+Our primary correctness criterion was behavioral equivalence between
+the original Python engine in Backtesting.py v0.6.6 and the new Rust
+matching engine. We treated the observable behavior of the original
+implementation as the test oracle, including its unintuitive behavior,
+rather than silently correcting it during migration.
+
+\paragraph{Test design.}
+Both engines received the same market data, trading strategy, and
+configuration. We compared not only final performance statistics and
+trade records, but also the state visible to strategies at each bar:
+cash, equity, available margin, pending orders, open trades, and
+positions. Discrete properties such as order size, execution bar,
+and ordering were compared exactly. Floating-point quantities used
+field-specific tolerances. Warning and exception types, occurrence
+stages, and bar indices were also checked.
+
+The test suite combined deterministic boundary cases, configuration
+matrices, Hypothesis-generated inputs, and randomized trading
+strategies. Deterministic cases targeted situations that random
+generation rarely reaches, such as equality at stop or limit prices,
+margin thresholds, and same-bar order reprocessing. The acceptance
+framework additionally checked that unsupported Rust features raised
+an explicit exception instead of producing misleading results.
+
+\paragraph{Acceptance results.}
+Issue~\issue{47} concluded with 231 inventory entries. Of these,
+223 matched between the Python and Rust engines, one was an accepted
+known difference, six verified explicit rejection of unsupported
+features, and one verified that the comparison framework detected
+an intentionally modified engine. There were no unexplained
+mismatches or failed acceptance entries. The 231 entries are
+inventory rows; additional subtests and Hypothesis examples are
+counted separately.
+
+Table~\ref{tab:acceptance} lists the acceptance entries by scope.
+
+\begin{table}[ht]
+\centering\small
+\caption{Acceptance results by scope}
+\label{tab:acceptance}\smallskip
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Scope} & \textbf{Rows} & \textbf{Matched} & \textbf{Known difference} & \textbf{Unsupported} \\
+\midrule
+Market orders and accounting (\issue{44}) & 71 & 71 & 0 & 0 \\
+Limit, stop and SL/TP orders (\issue{45}) & 63 & 63 & 0 & 0 \\
+Margin, partial closes, bankruptcy (\issue{46}) & 82 & 82 & 0 & 0 \\
+Exceptions and unusual input (\issue{23}) & 8 & 7 & 1 & 0 \\
+Unsupported features & 6 & 0 & 0 & 6 \\
+Framework check & 1 & -- & -- & -- \\
+\midrule
+\textbf{Total} & \textbf{231} & \textbf{223} & \textbf{1} & \textbf{6} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The known difference occurs when Python runs with optimization
+enabled (\texttt{python -O}): an assertion that normally rejects a
+fractional order size such as \texttt{2.5} is disabled. The original
+Python engine then executes two units, whereas the Rust engine
+rejects the input with \texttt{ValueError}. This behavior was
+documented and explicitly accepted rather than misclassified
+as a match.
+
+\paragraph{A defect exposed by state comparison.}
+Random strategies with a type check on every bar found that the size of
+a remaining stop-loss order was the integer \texttt{20} in Python but the
+floating-point \texttt{20.0} in Rust (Table~\ref{tab:inconsistencies}).
+All final statistics were identical, so checking only final results
+would have missed it.
+
+\paragraph{Scope and limitations.}
+Acceptance establishes evidence for the tested inputs, not a
+mathematical proof of equivalence. In particular, the
+\texttt{45.hypothesis} cases generated prices between 82 and 118
+while their stop-loss and take-profit levels were fixed at 80 and
+120. Consequently, those generated cases did not exercise
+SL/TP exits; separate deterministic tests covered triggering
+behavior. Unsupported settings are listed in Section~5.3 of
+\texttt{doc/test-strategy.md}, and other untested combinations
+in Section~6. Differential
+acceptance is part of the repository's required CI checks.
+
+The full case inventory, classifications, and reproduction
+instructions are recorded in
+\texttt{doc/issue-47-differential-validation.md}
+and \texttt{doc/differential-testing.md}.
