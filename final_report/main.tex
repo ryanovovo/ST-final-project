@@ -1,4 +1,7 @@
 % 期末報告主檔。在 final_report/ 執行：latexmk -xelatex main.tex
+% 繳交檔名是 Group_2_FinalReport.pdf，由 main.pdf 複製。PDF 含學號，不可 commit
+% 放進 repo 的公開版不含學號：
+%   latexmk -xelatex -jobname=Group_2_FinalReport_public -usepretex='\def\publicversion{}' main.tex
 % 分工見 #113。各段寫在 sections/ 的對應檔案，檔案存在就會自動加入，不需要修改主檔。
 \documentclass[a4paper,11pt]{article}
 \input{preamble}
@@ -14,6 +17,7 @@
 % E 由三個人寫，檔案從 \subsection{...} 開始
 \setcounter{section}{4}
 \section{Core Technical Work: Open Source Contribution}
+\label{sec:core}
 \optionalinput{core-contribution}                % E-1 廖友綸
 \optionalinput{core-test-enhancement}            % E-2 廖友綸
 \optionalinput{core-rust-engine}                 % E-3 曾紹幃

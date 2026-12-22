@@ -7,13 +7,14 @@ three workloads (\texttt{noop}, \texttt{sma\_cross}, and
 On an Intel Core i5-13600K running WSL2, both engines were benchmarked
 on the same source revision, with a release build of the Rust engine. Each end-to-end
 measurement used the median of five independent runs. Trade counts
-and final equity agreed between the engines in all nine scenarios.
+and final equity agreed between the engines in all nine cases
+(Tables~\ref{tab:perf-time} and~\ref{tab:perf-rss}).
 
 \paragraph{End-to-end speedup.}
-The Rust engine reduced total execution time in every scenario, with
-speedups ranging from 1.44 to 2.36 times. For one million bars of
+The Rust engine reduced total execution time in every case and was
+1.44 to 2.36 times as fast. For one million bars of
 \texttt{bracket\_orders}, Python required 141.97 seconds and Rust
-72.04 seconds, a 1.97-fold speedup. Although the measured engine
+72.04 seconds (1.97 times as fast). Although the measured engine
 phase became approximately 21.5 times faster (137.1 to 6.4 seconds),
 the strategy phase increased from 3.2 to 62.8 seconds. Therefore,
 accelerating order matching did not produce a comparable improvement
@@ -33,9 +34,9 @@ offset faster matching.
 
 In that same benchmark, the unmodified Rust engine completed the
 workload in 219.06 seconds versus Python's 446.09 seconds
-(2.04-fold speedup). An \emph{experimental} strong-reference proxy
-cache reduced Rust's time to 53.30 seconds (8.37-fold speedup
-relative to Python). The experiment was not merged into the engine:
+(2.04 times as fast). An \emph{experimental} strong-reference proxy
+cache reduced Rust's time to 53.30 seconds (8.37 times
+as fast as Python). The experiment was not merged into the engine:
 it retains proxies indefinitely and was not run through the
 differential tests. Its result illustrates optimization
 potential, not production performance. Absolute execution times from
@@ -43,7 +44,7 @@ the two benchmark machines must not be compared directly.
 
 \paragraph{Memory and limitations.}
 The Rust engine's median peak resident-set-size increase was
-1.46--2.73 times the Python engine's across the nine workloads.
+1.46--2.73 times the Python engine's across the nine cases.
 The cause has not been established through memory profiling.
 The boundary microbenchmark was run on one laptop and is sensitive
 to background activity, especially for nanosecond-scale measurements.

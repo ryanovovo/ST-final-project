@@ -3,15 +3,15 @@
 \subsection{Conclusion}
 
 We moved the matching engine of Backtesting.py to Rust and built a repeatable body of evidence
-that it behaves like the original. The three questions from Chapter~C have these answers:
+that it behaves like the original. The three questions from Section~\ref{sec:introduction} have these answers:
 
 \begin{enumerate}
   \item \textbf{Is the oracle tested well enough?} The Python mutation score rose from 74.66\%
     to 90.01\% (604 of 671 mutants detected). Tests for specific equivalence classes and
     boundaries accounted for most of the gain (\pr{97}, \pr{123}).
-  \item \textbf{Do the engines agree?} In the acceptance inventory, 223 of 231 rows matched. The
+  \item \textbf{Do the engines agree?} Of the 231 acceptance cases, 223 matched. The
     other eight are one accepted difference under \texttt{python -O}, six unsupported features
-    that are rejected explicitly, and one row that checks that the comparison detects a broken
+    that are rejected explicitly, and one case that checks that the comparison detects a broken
     engine. There was no unexplained mismatch.
   \item \textbf{Would the tests notice a fault?} On \texttt{1b3e63d}, differential tests detected
     511 of 670 viable Rust mutants. Native tests caught another 129, bringing the total to
@@ -20,7 +20,7 @@ that it behaves like the original. The three questions from Chapter~C have these
 \end{enumerate}
 
 This is evidence for a defined scope and a finite set of cases, not a proof for every input. It
-also shows agreement with version 0.6.6, including its defects, rather than correctness. In
+also shows agreement with version 0.6.6, including its bugs, rather than correctness. In
 our benchmarks the Rust engine was 1.44 to 2.36 times as fast in total, but its peak memory
 increase was 1.46 to 2.73 times that of the Python engine.
 
@@ -75,9 +75,9 @@ Each member also names the one item that was hardest for them:
   \item \textbf{Stop rebuilding the proxies.} In an experiment on another machine, keeping them
     alive raised the speedup for many open orders from 2.04 to 8.37 times. This is not part of the
     engine. A real version must drop each proxy when its order leaves the queue, and it must pass
-    the full acceptance inventory again.
+    all 231 acceptance cases again.
   \item \textbf{Generate harder inputs.} The fuzz target creates no conditional orders, the random
-    strategies create no stop-limit orders, and the prices generated for the acceptance inventory
+    strategies create no stop-limit orders, and the prices generated for the acceptance cases
     never reach its SL/TP levels. Fixed cases cover these paths today; generated ones should too.
   \item \textbf{Explain the memory use.} We have not confirmed why the Rust engine needs more
     memory. A heap profiler would show whether copying the price data is the cause.

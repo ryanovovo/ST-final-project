@@ -13,15 +13,15 @@ Not sent yet & \code{resample_apply} reveals closing prices up to 23 bars early 
 \bottomrule
 \end{tabularx}}
 
-\textbf{Our repository.} As of 2026-12-18, up to \pr{119}, we had opened 58 pull requests (56 merged) and 61 issues (51 closed). Appendix~\ref{app:log} lists them.
+\textbf{Our repository.} As of 2026-12-22, up to \pr{131}, we had opened 70 pull requests (68 merged) and 61 issues (54 closed). Appendix~\ref{app:log} lists them.
 
 \subsection{Interaction Analysis}
 
-\textbf{With the upstream maintainers.} We sent both pull requests on 2026-11-21. By 2026-12-18 no maintainer had commented on or reviewed them, so we can only say that they were submitted. The project was already quiet: its last merged pull request dates from 2026-08-05.
+\textbf{With the upstream maintainers.} We sent both pull requests on 2026-11-21. By 2026-12-22 no maintainer had commented on or reviewed them, so we can only say that they were submitted. The project was already quiet: its last merged pull request dates from 2026-08-05.
 
 Before sending \upstream{1447}, we found two open pull requests, \upstream{1410} and \upstream{1435}, for the same crash. Our description therefore explains how our approach differs, and offers to close our pull request, or to move the check for ambiguous timestamp units into a follow-up, if the maintainers prefer a smaller change.
 
-\textbf{Within the team.} Of our 56 merged pull requests, 47 were reviewed by another member, and reviewers requested changes 19 times. Two reviews that changed the result:
+\textbf{Within the team.} Of our 68 merged pull requests, 58 were reviewed by another member, and reviewers requested changes 24 times. Two reviews that changed the result:
 
 \begin{itemize}
 \item \textbf{\pr{74}:} the reviewer found that with \code{float32} prices exactly at a trigger, one engine filled the order and the other did not. The Rust engine now rejects such data explicitly.

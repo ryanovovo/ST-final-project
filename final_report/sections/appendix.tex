@@ -3,8 +3,7 @@
 \section{Work Distribution}
 
 Table~\ref{tab:work} compares the roles in our proposal with the main results in the issues and
-merged pull requests (up to \pr{119}). Every member also reviewed pull requests of the others.
-\todo{Each member to confirm their row.}
+merged pull requests (up to \pr{131}). Every member also reviewed pull requests of the others.
 
 \begin{table}[!htbp]
 \centering\small
@@ -25,7 +24,10 @@ merged pull requests (up to \pr{119}). Every member also reviewed pull requests 
   random strategy tests (\issue{103});
   benchmark tool and end-to-end results (\issue{2}, \issue{105});
   Test Strategy Document (\issue{72}, \issue{106});
-  progress report (\issue{110}); report template (\issue{119});
+  progress report (\issue{110});
+  report template, Sections B, D, F and part of E, and report integration (\issue{119}, \issue{128},
+  \issue{130});
+  slides 1, 2, 4 and 8 (\issue{129});
   project planning: roadmap and issue breakdown (issue \issue{52}) \\
 \addlinespace
 曾紹幃\newline @fakraze & Native engine development &
@@ -38,7 +40,11 @@ merged pull requests (up to \pr{119}). Every member also reviewed pull requests 
   acceptance matrix (\issue{108});
   proxy cost measurement and revised analysis (two commits in \issue{109});
   removal of upstream tracking code (\issue{94});
-  engine evidence and final Test Strategy Document update (\issue{93}, \issue{102}, \issue{111}) \\
+  engine evidence and final Test Strategy Document update (\issue{93}, \issue{102}, \issue{111},
+  \issue{120});
+  repeated mutation measurement (\issue{123});
+  report Sections C and G, Rust engine section and appendix (\issue{124});
+  slides 3, 6 and 9 (\issue{121}, \issue{122}) \\
 \addlinespace
 林悦揚\newline @yangerder & Differential testing and performance evaluation &
   Comparison semantics and specification (\issue{59}, \issue{65}, \issue{100});
@@ -46,7 +52,10 @@ merged pull requests (up to \pr{119}). Every member also reviewed pull requests 
   order execution parity tests (\issue{86});
   memory baseline fix (\issue{84});
   acceptance review of issue \issue{47};
-  second-machine baseline and performance evaluation (\issue{109}) \\
+  second-machine baseline and performance evaluation (\issue{109});
+  report sections on differential testing and performance (\issue{125});
+  slides 5, 7 and 10 and slide integration (\issue{126}, \issue{131});
+  README setup and test guide (\issue{127}) \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -126,27 +135,27 @@ submitting orders is counted in the strategy phase. The ratio of 21.5 for one mi
 \end{tabular}
 \end{table}
 
-\section{Defects Found in Version 0.6.6}
+\section{Bugs Found in Version 0.6.6}
 
-We found 13 defects by reviewing the source code. All of them are outside the matching engine, in
+We found bugs, recorded in 13 issues, by reviewing the source code. All of them are outside the matching engine, in
 Python code that both engines share, so they do not cause differences between the engines. We fixed
 three. The other ten stay unfixed to keep the oracle close to version 0.6.6, and 27 tests marked
 \texttt{expectedFailure} describe the correct behavior (\pr{69}, \pr{82}). If someone fixes one of
-these defects, its tests report an unexpected success.
+these bugs, its tests report an unexpected success.
 
 For issue \issue{19}, the repeated shared memory copies are described in the issue but have no
 test. We submitted the fixes for \issue{22} and \issue{21} upstream as
 \href{https://github.com/kernc/backtesting.py/pull/1446}{kernc/backtesting.py\#1446} and
-\href{https://github.com/kernc/backtesting.py/pull/1447}{\#1447}. On 21 December 2026 both were
+\href{https://github.com/kernc/backtesting.py/pull/1447}{\#1447}. On 22 December 2026 both were
 still open, without a response from the maintainers.
 
 \begin{table}[!htbp]
 \centering\small
-\caption{The 13 defects}
+\caption{The 13 bug issues}
 \label{tab:bugs}\smallskip
 \begin{tabularx}{\textwidth}{@{}lLl@{}}
 \toprule
-\textbf{Issue} & \textbf{Defect} & \textbf{Status} \\
+\textbf{Issue} & \textbf{Bug} & \textbf{Status} \\
 \midrule
 \issue{15} & \texttt{resample\_apply} reveals future data on intraday bars with the rules
   \texttt{W}, \texttt{ME} and \texttt{QE} & Fixed in \pr{83} \\
