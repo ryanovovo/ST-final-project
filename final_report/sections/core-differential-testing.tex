@@ -2,7 +2,7 @@
 \label{sec:differential-testing}
 
 Our primary correctness criterion was behavioral equivalence between
-the original Python broker in Backtesting.py v0.6.6 and the new Rust
+the original Python engine in Backtesting.py v0.6.6 and the new Rust
 matching engine. We treated the observable behavior of the original
 implementation as the test oracle, including its unintuitive behavior,
 rather than silently correcting it during migration.
@@ -26,7 +26,7 @@ framework additionally checked that unsupported Rust features raised
 an explicit exception instead of producing misleading results.
 
 \paragraph{Acceptance results.}
-Issue \#47 concluded with 231 inventory entries. Of these,
+Issue~\issue{47} concluded with 231 inventory entries. Of these,
 223 matched between the Python and Rust engines, one was an accepted
 known difference, six verified explicit rejection of unsupported
 features, and one verified that the comparison framework detected
@@ -35,24 +35,42 @@ mismatches or failed acceptance entries. The 231 entries are
 inventory rows; additional subtests and Hypothesis examples are
 counted separately.
 
+Table~\ref{tab:acceptance} lists the acceptance entries by scope.
+
+\begin{table}[ht]
+\centering\small
+\caption{Acceptance results by scope}
+\label{tab:acceptance}\smallskip
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Scope} & \textbf{Rows} & \textbf{Matched} & \textbf{Known difference} & \textbf{Unsupported} \\
+\midrule
+Market orders and accounting (\issue{44}) & 71 & 71 & 0 & 0 \\
+Limit, stop and SL/TP orders (\issue{45}) & 63 & 63 & 0 & 0 \\
+Margin, partial closes, bankruptcy (\issue{46}) & 82 & 82 & 0 & 0 \\
+Exceptions and unusual input (\issue{23}) & 8 & 7 & 1 & 0 \\
+Unsupported features & 6 & 0 & 0 & 6 \\
+Framework check & 1 & -- & -- & -- \\
+\midrule
+\textbf{Total} & \textbf{231} & \textbf{223} & \textbf{1} & \textbf{6} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 The known difference occurs when Python runs with optimization
 enabled (\texttt{python -O}): an assertion that normally rejects a
 fractional order size such as \texttt{2.5} is disabled. The original
-Python broker then executes two units, whereas the Rust broker
+Python engine then executes two units, whereas the Rust engine
 rejects the input with \texttt{ValueError}. This behavior was
 documented and explicitly accepted rather than misclassified
 as a match.
 
 \paragraph{A defect exposed by state comparison.}
-Randomized differential testing revealed a discrepancy after
-partially closing a short trade. The Python implementation exposed
-the size of a remaining contingent order as integer \texttt{20},
-while the Rust proxy exposed floating-point \texttt{20.0}.
-Although the values compared numerically equal and produced
-identical final statistics, their Python types differed and
-were observable to user strategies. The discrepancy was corrected
-in PR \#104, demonstrating why checking only final results
-would have been insufficient.
+Random strategies with a type check on every bar found that the size of
+a remaining stop-loss order was the integer \texttt{20} in Python but the
+floating-point \texttt{20.0} in Rust (Table~\ref{tab:inconsistencies}).
+All final statistics were identical, so checking only final results
+would have missed it.
 
 \paragraph{Scope and limitations.}
 Acceptance establishes evidence for the tested inputs, not a
@@ -62,7 +80,8 @@ while their stop-loss and take-profit levels were fixed at 80 and
 120. Consequently, those generated cases did not exercise
 SL/TP exits; separate deterministic tests covered triggering
 behavior. Other untested combinations and unsupported settings
-are documented in the Test Strategy Document. Differential
+are listed in Section~6 of
+\texttt{doc/test-strategy.md}. Differential
 acceptance is part of the repository's required CI checks.
 
 The full case inventory, classifications, and reproduction

@@ -5,9 +5,9 @@ We evaluated the Rust matching engine against the Python engine using
 three workloads (\texttt{noop}, \texttt{sma\_cross}, and
 \texttt{bracket\_orders}) at 10,000, 100,000, and 1,000,000 bars.
 On an Intel Core i5-13600K running WSL2, both engines were benchmarked
-on the same source revision using release builds. Each end-to-end
+on the same source revision, with a release build of the Rust engine. Each end-to-end
 measurement used the median of five independent runs. Trade counts
-and final cash agreed between the engines in all nine scenarios.
+and final equity agreed between the engines in all nine scenarios.
 
 \paragraph{End-to-end speedup.}
 The Rust engine reduced total execution time in every scenario, with
@@ -36,8 +36,8 @@ workload in 219.06 seconds versus Python's 446.09 seconds
 (2.04-fold speedup). An \emph{experimental} strong-reference proxy
 cache reduced Rust's time to 53.30 seconds (8.37-fold speedup
 relative to Python). The experiment was not merged into the engine:
-it retains proxies indefinitely and was not validated by the full
-differential acceptance suite. Its result illustrates optimization
+it retains proxies indefinitely and was not run through the
+differential tests. Its result illustrates optimization
 potential, not production performance. Absolute execution times from
 the two benchmark machines must not be compared directly.
 
@@ -55,4 +55,4 @@ correct lifetime management, and behavioral equivalence.
 
 Detailed environments, measurements, limitations, and reproduction
 commands are provided in
-\texttt{benchmarks/results/issue-50-analysis.md} (Issue \#50).
+\texttt{benchmarks/results/issue-50-analysis.md} (Issue~\issue{50}).
